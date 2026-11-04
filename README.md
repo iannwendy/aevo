@@ -119,7 +119,7 @@ The single-administrator control center (`admin@aevo.com`) delivers both a **Sim
 
 ---
 
-## Complete Feature Matrix
+## Complete Feature Matrix.
 
 ### Customer Storefront (`AEVO Store`)
 - **Curated Landing Page**:
