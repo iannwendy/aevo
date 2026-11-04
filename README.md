@@ -94,7 +94,7 @@ The floating **AEVO Intelligence v2** assistant (`AiAssistantWidget` + `POST /ap
 
 ---
 
-### 4. Real-Time WebSocket Reviews, AI Sentiment Analysis & Cart
+### 4. Real-Time WebSocket Reviews, AI Sentiment Analysis & Cart.
 Product reviews broadcast live across all connected browsers via **Socket.IO** without page reloads, enriched with **AI Review Sentiment Analysis** (Positive / Neutral / Negative breakdown & hardware aspect extraction). The shopping cart recalculates tax, shipping, loyalty points, and discounts in real time.
 
 | **Live WebSocket Reviews & AI Sentiment Summary** | **Real-Time Cart & Order Summary** |
