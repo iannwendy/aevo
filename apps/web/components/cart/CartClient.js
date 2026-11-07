@@ -17,6 +17,27 @@ import { useI18n } from '../../lib/i18n';
 
 const FREE_SHIPPING_THRESHOLD = 20000000;
 
+function recalculateCartTotals(baseCart, nextItems) {
+  const itemCount = nextItems.reduce((sum, i) => sum + (i.quantity || 0), 0);
+  const subtotal = nextItems.reduce(
+    (sum, i) => sum + (i.variant?.price || 0) * (i.quantity || 0),
+    0
+  );
+  const shippingFee =
+    subtotal === 0 ? 0 : subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 30000;
+  const taxAmount = Math.round(subtotal * 0.1);
+  const total = subtotal + shippingFee + taxAmount;
+  return {
+    ...(baseCart || {}),
+    items: nextItems,
+    itemCount,
+    subtotal,
+    shippingFee,
+    taxAmount,
+    total,
+  };
+}
+
 export default function CartClient({ initialCart }) {
   const { t } = useI18n();
   const [cart, setCart] = useState(
@@ -79,8 +100,21 @@ export default function CartClient({ initialCart }) {
       return;
     }
 
+    const previousCart = cart;
+    const currentItems = cart?.items || [];
+    const optimisticItems =
+      nextQty <= 0
+        ? currentItems.filter((i) => i.id !== item.id)
+        : currentItems.map((i) =>
+            i.id === item.id ? { ...i, quantity: nextQty } : i
+          );
+    const optimisticCart = recalculateCartTotals(cart, optimisticItems);
+
     setUpdatingItemId(item.id);
     setError(null);
+    setCart(optimisticCart);
+    broadcastCartCount(optimisticCart);
+
     try {
       if (nextQty <= 0) {
         const res = await cartApi.removeItem(item.id);
@@ -92,6 +126,8 @@ export default function CartClient({ initialCart }) {
         broadcastCartCount(res.data);
       }
     } catch (err) {
+      setCart(previousCart);
+      broadcastCartCount(previousCart);
       const msg = err?.response?.data?.error || t('cart.updateError');
       setError(msg);
     } finally {
@@ -101,13 +137,22 @@ export default function CartClient({ initialCart }) {
 
   const handleRemoveItem = async (itemId) => {
     if (!itemId || updatingItemId) return;
+    const previousCart = cart;
+    const optimisticItems = (cart?.items || []).filter((i) => i.id !== itemId);
+    const optimisticCart = recalculateCartTotals(cart, optimisticItems);
+
     setUpdatingItemId(itemId);
     setError(null);
+    setCart(optimisticCart);
+    broadcastCartCount(optimisticCart);
+
     try {
       const res = await cartApi.removeItem(itemId);
       setCart(res.data);
       broadcastCartCount(res.data);
     } catch (err) {
+      setCart(previousCart);
+      broadcastCartCount(previousCart);
       const msg = err?.response?.data?.error || t('cart.removeError');
       setError(msg);
     } finally {
@@ -116,13 +161,21 @@ export default function CartClient({ initialCart }) {
   };
 
   const handleClearCart = async () => {
+    const previousCart = cart;
+    const optimisticCart = recalculateCartTotals(cart, []);
+
     setUpdatingItemId('clear-all');
     setError(null);
+    setCart(optimisticCart);
+    broadcastCartCount(optimisticCart);
+
     try {
       const res = await cartApi.clearCart();
       setCart(res.data);
       broadcastCartCount(res.data);
     } catch {
+      setCart(previousCart);
+      broadcastCartCount(previousCart);
       setError(t('cart.clearError'));
     } finally {
       setUpdatingItemId(null);

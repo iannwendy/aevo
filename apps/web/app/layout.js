@@ -12,7 +12,9 @@ import dynamic from 'next/dynamic';
 import { ThemeProvider } from '../components/providers/theme-provider';
 import PageTransition from '../components/PageTransition';
 
-const AiAssistantWidget = dynamic(() => import('../components/ai/AiAssistantWidget'));
+const AiAssistantWidget = dynamic(() => import('../components/ai/AiAssistantWidget'), {
+  ssr: false,
+});
 
 const inter = Inter({ subsets: ['latin', 'vietnamese'] });
 const SITE_URL =

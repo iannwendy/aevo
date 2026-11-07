@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import {
@@ -258,7 +258,9 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
         next.page = 1;
       }
       const qs = buildQueryString(next);
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      startTransition(() => {
+        router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      });
     },
     [currentFilters, pathname, router]
   );
@@ -289,7 +291,9 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
     setSearchInput('');
     setMinPriceInput('');
     setMaxPriceInput('');
-    router.push(pathname, { scroll: false });
+    startTransition(() => {
+      router.push(pathname, { scroll: false });
+    });
   };
 
   const runVisualSearch = async ({ imageBase64, fileName, categoryHint, queryHint, previewUrl }) => {
@@ -857,7 +861,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                 >
                   <button
                     type="button"
-                    onClick={() => setViewMode('grid')}
+                    onClick={() => startTransition(() => setViewMode('grid'))}
                     data-testid="view-mode-grid"
                     aria-label="Grid view"
                     className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
@@ -870,7 +874,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setViewMode('list')}
+                    onClick={() => startTransition(() => setViewMode('list'))}
                     data-testid="view-mode-list"
                     aria-label="List view"
                     className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${

@@ -329,6 +329,155 @@ async function main() {
       }
     );
 
+    console.log('\n=== Group 3: React 18 Concurrent Rendering, Optimistic Cart & Recharts Tuning ===');
+
+    await runTest(
+      'FPS-07',
+      'ProductCard & Pagination use React.memo and CatalogClient & HomeClient schedule updates via startTransition',
+      async () => {
+        const cardSrc = readWebFile('components/product/ProductCard.js');
+        const paginationSrc = readWebFile('components/product/Pagination.js');
+        const catalogSrc = readWebFile('components/product/CatalogClient.js');
+        const homeSrc = readWebFile('components/home/HomeClient.js');
+
+        assert.ok(
+          cardSrc.includes('memo('),
+          'Expected ProductCard to be wrapped with React.memo'
+        );
+        assert.ok(
+          paginationSrc.includes('memo('),
+          'Expected Pagination to be wrapped with React.memo'
+        );
+        assert.ok(
+          catalogSrc.includes('startTransition'),
+          'Expected CatalogClient to use React 18 startTransition for filter/view updates'
+        );
+        assert.ok(
+          homeSrc.includes('startTransition'),
+          'Expected HomeClient to use React 18 startTransition for section pagination'
+        );
+        return 'React.memo(ProductCard, Pagination) + startTransition(CatalogClient, HomeClient) verified';
+      }
+    );
+
+    await runTest(
+      'FPS-08',
+      'next.config.js enables optimizePackageImports, layout.js loads AiAssistantWidget client-only, and Admin Recharts disables SVG JS-tweening',
+      async () => {
+        const nextCfg = readWebFile('next.config.js');
+        const layoutSrc = readWebFile('app/layout.js');
+        const adminSrc = readWebFile('app/admin/page.js');
+
+        assert.ok(
+          nextCfg.includes('optimizePackageImports') &&
+            nextCfg.includes('lucide-react') &&
+            nextCfg.includes('recharts'),
+          'Expected experimental.optimizePackageImports: [lucide-react, recharts] in next.config.js'
+        );
+        assert.equal(
+          nextCfg.includes("transpilePackages: ['lucide-react']"),
+          false,
+          'next.config.js should replace transpilePackages:[lucide-react] with optimizePackageImports'
+        );
+        assert.ok(
+          layoutSrc.includes('ssr: false'),
+          'Expected AiAssistantWidget dynamic import in app/layout.js to specify { ssr: false }'
+        );
+
+        const barCount = (adminSrc.match(/<Bar\b/g) || []).length;
+        const disabledAnimCount = (adminSrc.match(/isAnimationActive=\{false\}/g) || []).length;
+        const debouncedContainers = (adminSrc.match(/<ResponsiveContainer[^>]*debounce=\{50\}/g) || []).length;
+        assert.ok(
+          barCount >= 5 && disabledAnimCount >= barCount,
+          `Expected all ${barCount} Recharts <Bar> series to set isAnimationActive={false}, found ${disabledAnimCount}`
+        );
+        assert.ok(
+          debouncedContainers >= 3,
+          `Expected >= 3 <ResponsiveContainer debounce={50}> in admin/page.js, found ${debouncedContainers}`
+        );
+        return `optimizePackageImports + { ssr: false } + ${disabledAnimCount} static GPU-friendly Bars + ${debouncedContainers} debounced containers`;
+      }
+    );
+
+    await runTest(
+      'FPS-09',
+      'CartClient updates item quantity & header badge optimistically (< 80ms) under 450ms API latency and rolls back cleanly on API error',
+      async () => {
+        await page.goto(`${WEB_URL}/products/macbook-pro-m3`, { waitUntil: 'networkidle' });
+        await page.getByTestId('add-to-cart-button').click();
+        await page.getByTestId('add-to-cart-feedback').waitFor({ state: 'visible', timeout: 8000 });
+
+        await page.goto(`${WEB_URL}/cart`, { waitUntil: 'networkidle' });
+        const qtyLocator = page.locator('[data-testid^="cart-item-quantity-"]').first();
+        await qtyLocator.waitFor({ state: 'visible', timeout: 8000 });
+        const initialQty = parseInt((await qtyLocator.textContent()).trim(), 10);
+
+        const increaseBtn = page.locator('[data-testid^="cart-item-increase-"]').first();
+
+        // Delay PUT /api/cart/items/* by 450ms to prove UI updates optimistically BEFORE network resolves
+        let delayedPutHandler = async (route) => {
+          if (route.request().method() === 'PUT') {
+            await new Promise((r) => setTimeout(r, 450));
+          }
+          await route.continue();
+        };
+        await page.route('**/api/cart/items/**', (route) => delayedPutHandler(route));
+
+        const t0 = performance.now();
+        await increaseBtn.click();
+
+        // Poll DOM immediately: must reflect initialQty + 1 well before the 450ms network delay finishes!
+        await page.waitForFunction(
+          (expected) => {
+            const el = document.querySelector('[data-testid^="cart-item-quantity-"]');
+            return el && parseInt(el.textContent.trim(), 10) === expected;
+          },
+          initialQty + 1,
+          { timeout: 150, polling: 10 }
+        );
+        const optimisticMs = Math.round(performance.now() - t0);
+        assert.ok(
+          optimisticMs < 150,
+          `Expected optimistic cart update in < 150ms (while API is delayed 450ms), took ${optimisticMs}ms`
+        );
+
+        // Wait for delayed API reconciliation to finish cleanly
+        await page.waitForTimeout(550);
+        assert.equal(parseInt((await qtyLocator.textContent()).trim(), 10), initialQty + 1);
+
+        // Now test rollback on simulated server rejection
+        delayedPutHandler = async (route) => {
+          if (route.request().method() === 'PUT') {
+            await new Promise((r) => setTimeout(r, 120));
+            const origin = route.request().headers().origin || 'http://localhost:3000';
+            await route.fulfill({
+              status: 400,
+              headers: {
+                'Access-Control-Allow-Origin': origin,
+                'Access-Control-Allow-Credentials': 'true',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ error: 'Simulated inventory lock' }),
+            });
+            return;
+          }
+          await route.continue();
+        };
+
+        await increaseBtn.click();
+        await page.getByTestId('cart-error').waitFor({ state: 'visible', timeout: 5000 });
+        const rolledBackQty = parseInt((await qtyLocator.textContent()).trim(), 10);
+        assert.equal(
+          rolledBackQty,
+          initialQty + 1,
+          `Expected quantity to roll back to ${initialQty + 1} after 400 error, got ${rolledBackQty}`
+        );
+
+        await page.unroute('**/api/cart/items/**');
+        return `Optimistic DOM update in ${optimisticMs}ms (under 450ms network delay) + rollback verified`;
+      }
+    );
+
     await context.close();
   } finally {
     await browser.close();

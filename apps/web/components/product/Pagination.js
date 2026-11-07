@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 
@@ -10,7 +11,7 @@ import { useI18n } from '../../lib/i18n';
  * "The pagination feature must function everywhere that product lists are displayed.
  *  It should show the page numbers, even if there is only one page."
  */
-export default function Pagination({
+function Pagination({
   page = 1,
   totalPages = 1,
   total,
@@ -108,3 +109,5 @@ export default function Pagination({
     </nav>
   );
 }
+
+export default memo(Pagination);

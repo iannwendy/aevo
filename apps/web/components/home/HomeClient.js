@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, startTransition } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Sparkles, Award, Layers } from 'lucide-react';
 import ProductCard from '../product/ProductCard';
@@ -180,6 +180,18 @@ export default function HomeClient({ initialData }) {
         },
       }));
     }
+  }, []);
+
+  const handleNewArrivalsPageChange = useCallback((nextPage) => {
+    startTransition(() => {
+      setNewArrivalsPage(nextPage);
+    });
+  }, []);
+
+  const handleBestSellersPageChange = useCallback((nextPage) => {
+    startTransition(() => {
+      setBestSellersPage(nextPage);
+    });
   }, []);
 
   const newArrivalsPaged = paginateSlice(newArrivalsAll, newArrivalsPage, HOME_SECTION_LIMIT);
@@ -381,7 +393,7 @@ export default function HomeClient({ initialData }) {
                 totalPages={newArrivalsPaged.pagination.totalPages}
                 total={newArrivalsPaged.pagination.total}
                 limit={newArrivalsPaged.pagination.limit}
-                onPageChange={setNewArrivalsPage}
+                onPageChange={handleNewArrivalsPageChange}
               />
             </>
           )}
@@ -437,7 +449,7 @@ export default function HomeClient({ initialData }) {
                 totalPages={bestSellersPaged.pagination.totalPages}
                 total={bestSellersPaged.pagination.total}
                 limit={bestSellersPaged.pagination.limit}
-                onPageChange={setBestSellersPage}
+                onPageChange={handleBestSellersPageChange}
               />
             </>
           )}

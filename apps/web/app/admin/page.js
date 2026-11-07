@@ -300,7 +300,7 @@ export default function AdminDashboardPage() {
 
                 {mounted && bestSellersChartData.length > 0 && (
                   <div className="h-60 w-full mb-4">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
                       <BarChart
                         data={bestSellersChartData}
                         margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
@@ -319,6 +319,7 @@ export default function AdminDashboardPage() {
                           name="Units Sold"
                           fill={chartTheme.series.primary}
                           radius={[6, 6, 0, 0]}
+                          isAnimationActive={false}
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -636,7 +637,7 @@ export default function AdminDashboardPage() {
                 </h3>
                 {mounted && activeComparativeSeries.length > 0 ? (
                   <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
                       <BarChart
                         data={activeComparativeSeries}
                         margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
@@ -661,12 +662,14 @@ export default function AdminDashboardPage() {
                           name="Revenue (VND)"
                           fill={chartTheme.series.primary}
                           radius={[6, 6, 0, 0]}
+                          isAnimationActive={false}
                         />
                         <Bar
                           dataKey="profit"
                           name="Profit (VND)"
                           fill={chartTheme.series.accent}
                           radius={[6, 6, 0, 0]}
+                          isAnimationActive={false}
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -687,7 +690,7 @@ export default function AdminDashboardPage() {
                 </h3>
                 {mounted && activeComparativeSeries.length > 0 ? (
                   <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
                       <BarChart
                         data={activeComparativeSeries}
                         margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
@@ -707,12 +710,14 @@ export default function AdminDashboardPage() {
                           name="Products Sold (Units)"
                           fill={chartTheme.series.primary}
                           radius={[6, 6, 0, 0]}
+                          isAnimationActive={false}
                         />
                         <Bar
                           dataKey="orders"
                           name="Orders Count"
                           fill={chartTheme.series.accent}
                           radius={[6, 6, 0, 0]}
+                          isAnimationActive={false}
                         />
                       </BarChart>
                     </ResponsiveContainer>

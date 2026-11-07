@@ -1,11 +1,12 @@
 'use client';
 
+import { memo } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Star } from 'lucide-react';
 import { FALLBACK_PRODUCT_IMAGE, formatPrice, handleImageError } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
 
-export default function ProductCard({ product, viewMode = 'grid' }) {
+function ProductCard({ product, viewMode = 'grid' }) {
   const { t, catName } = useI18n();
   if (!product) return null;
 
@@ -214,3 +215,5 @@ export default function ProductCard({ product, viewMode = 'grid' }) {
     </article>
   );
 }
+
+export default memo(ProductCard);
