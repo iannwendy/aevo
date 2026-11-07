@@ -360,7 +360,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           <button
             type="submit"
             data-testid={`${idPrefix}-filter-search-submit`}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-caption font-medium hover:bg-primary/90 active:scale-95 transition-all duration-200"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-caption font-medium hover:bg-primary/90 active:scale-95 transition-gpu duration-200"
           >
             {t('catalog.go')}
           </button>
@@ -369,7 +369,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           type="button"
           onClick={() => setImageSearchOpen(true)}
           data-testid={idPrefix === 'desktop' ? 'image-search-trigger' : `${idPrefix}-image-search-trigger`}
-          className="mt-2.5 w-full h-9 px-3 rounded-xl border border-border bg-canvas hover:bg-surface text-caption font-medium text-ink inline-flex items-center justify-center gap-2 transition-all duration-200"
+          className="mt-2.5 w-full h-9 px-3 rounded-xl border border-border bg-canvas hover:bg-surface text-caption font-medium text-ink inline-flex items-center justify-center gap-2 transition-colors duration-200"
         >
           <Camera size={14} className="text-secondary" />
           <span>{t('ai.imageSearchBtn')}</span>
@@ -397,7 +397,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
             type="button"
             onClick={() => applyFilterUpdate({ category: '' })}
             data-testid={`${idPrefix}-category-all`}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-all duration-200 active:scale-[0.98] ${
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-gpu duration-200 active:scale-[0.98] ${
               !currentFilters.category
                 ? 'bg-primary text-primary-foreground font-medium shadow-xs'
                 : 'text-ink hover:bg-canvas hover:translate-x-0.5'
@@ -416,7 +416,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   applyFilterUpdate({ category: isSelected ? '' : cat.slug })
                 }
                 data-testid={`${idPrefix}-category-${cat.slug}`}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-all duration-200 active:scale-[0.98] ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-gpu duration-200 active:scale-[0.98] ${
                   isSelected
                     ? 'bg-primary text-primary-foreground font-medium shadow-xs'
                     : 'text-ink hover:bg-canvas hover:translate-x-0.5'
@@ -456,7 +456,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
         </div>
         <div
           data-testid={`${idPrefix}-filter-brands`}
-          className="max-h-52 overflow-y-auto pr-1 space-y-1.5"
+          className="max-h-52 overflow-y-auto overscroll-contain pr-1 space-y-1.5"
         >
           {[...(filterMeta.brands || [])]
             .sort((a, b) => {
@@ -542,7 +542,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           <button
             type="submit"
             data-testid={`${idPrefix}-apply-price`}
-            className="w-full h-9 rounded-lg border border-border bg-canvas hover:bg-primary hover:text-primary-foreground text-caption font-medium text-ink transition-all duration-200 active:scale-[0.98]"
+            className="w-full h-9 rounded-lg border border-border bg-canvas hover:bg-primary hover:text-primary-foreground text-caption font-medium text-ink transition-gpu duration-200 active:scale-[0.98]"
           >
             {t('catalog.applyPriceRange')}
           </button>
@@ -562,7 +562,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   setMaxPriceInput(range.max);
                   applyFilterUpdate({ minPrice: range.min, maxPrice: range.max });
                 }}
-                className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-all duration-200 active:scale-95 ${
+                className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-gpu duration-200 active:scale-95 ${
                   isSelected
                     ? 'bg-primary text-primary-foreground border-primary shadow-xs'
                     : 'bg-surface text-secondary border-border hover:border-ink hover:text-ink'
@@ -602,7 +602,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   applyFilterUpdate({ minRating: active ? '' : String(stars) })
                 }
                 data-testid={`${idPrefix}-rating-${stars}`}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-all duration-200 active:scale-[0.98] ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-small transition-gpu duration-200 active:scale-[0.98] ${
                   active ? 'bg-primary text-primary-foreground font-medium shadow-xs' : 'text-ink hover:bg-canvas hover:translate-x-0.5'
                 }`}
               >
@@ -645,7 +645,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   type="button"
                   onClick={() => applyFilterUpdate({ tag: active ? '' : tagObj.slug })}
                   data-testid={`${idPrefix}-tag-${tagObj.slug}`}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-caption transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-caption transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
                     active
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'bg-canvas text-secondary hover:text-ink border border-border'
@@ -805,7 +805,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   key={pill.key}
                   type="button"
                   onClick={() => applyFilterUpdate(pill.patch)}
-                  className={`px-3 py-1.5 rounded-full text-caption font-medium transition-all duration-200 active:scale-95 ${
+                  className={`px-3 py-1.5 rounded-full text-caption font-medium transition-gpu duration-200 active:scale-95 ${
                     pill.active
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'bg-canvas border border-border text-ink hover:border-ink'
@@ -860,7 +860,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                     onClick={() => setViewMode('grid')}
                     data-testid="view-mode-grid"
                     aria-label="Grid view"
-                    className={`p-1.5 rounded-lg transition-all duration-200 active:scale-95 ${
+                    className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
                       viewMode === 'grid'
                         ? 'bg-surface text-ink shadow-sm'
                         : 'text-secondary hover:text-ink'
@@ -873,7 +873,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                     onClick={() => setViewMode('list')}
                     data-testid="view-mode-list"
                     aria-label="List view"
-                    className={`p-1.5 rounded-lg transition-all duration-200 active:scale-95 ${
+                    className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
                       viewMode === 'list'
                         ? 'bg-surface text-ink shadow-sm'
                         : 'text-secondary hover:text-ink'
@@ -1056,7 +1056,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           className="fixed inset-0 z-50 lg:hidden flex justify-end bg-obsidian/60 backdrop-blur-xs animate-fade-in"
           data-testid="mobile-filter-drawer"
         >
-          <div className="w-full max-w-sm bg-surface h-full overflow-y-auto p-6 flex flex-col justify-between shadow-xl animate-slide-in">
+          <div className="w-full max-w-sm bg-surface h-full overflow-y-auto overscroll-contain p-6 flex flex-col justify-between shadow-xl animate-slide-in">
             <div>
               <div className="flex items-center justify-between pb-4 mb-6 border-b border-border">
                 <h2 className="text-h3">{t('catalog.filterHardwareTitle')}</h2>
@@ -1064,7 +1064,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   type="button"
                   onClick={() => setMobileDrawerOpen(false)}
                   aria-label={t('catalog.closeFiltersAria')}
-                  className="p-2 rounded-lg hover:bg-canvas transition-all duration-200 active:scale-90"
+                  className="p-2 rounded-lg hover:bg-canvas transition-gpu duration-200 active:scale-90"
                 >
                   <X size={20} />
                 </button>
@@ -1105,7 +1105,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           aria-modal="true"
           aria-label={t('ai.imageSearchTitle')}
         >
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-surface border border-border p-6 shadow-xl space-y-5 animate-scale-in">
+          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto overscroll-contain rounded-2xl bg-surface border border-border p-6 shadow-xl space-y-5 animate-scale-in">
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-border">
               <div>
                 <h2 className="text-h3 text-ink">{t('ai.imageSearchTitle')}</h2>
@@ -1262,7 +1262,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                       });
                       setImageSearchOpen(false);
                     }}
-                    className="px-4 h-10 rounded-xl bg-primary text-primary-foreground text-caption font-medium shrink-0 hover:bg-primary/90 transition-all"
+                    className="px-4 h-10 rounded-xl bg-primary text-primary-foreground text-caption font-medium shrink-0 hover:bg-primary/90 transition-colors"
                   >
                     {t('ai.applyVisualFilterBtn')}
                   </button>
@@ -1279,7 +1279,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                       href={`/products/${prod.slug}`}
                       data-testid="image-search-result-card"
                       onClick={() => setImageSearchOpen(false)}
-                      className="flex items-center gap-3 p-3 rounded-xl bg-canvas border border-border hover:border-ink/40 transition-all group"
+                      className="flex items-center gap-3 p-3 rounded-xl bg-canvas border border-border hover:border-ink/40 transition-colors group"
                     >
                       <img
                         src={prod.image || FALLBACK_PRODUCT_IMAGE}

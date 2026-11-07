@@ -681,7 +681,7 @@ function EmptyState({ title, body, actionLabel, actionHref, onRetry }) {
 
 function StatCard({ label, value }) {
   return (
-    <div className="bg-surface border border-border rounded-xl p-6 transition-all duration-300 hover:-translate-y-1 hover:border-ink/30 hover:shadow-md animate-slide-up">
+    <div className="bg-surface border border-border rounded-xl p-6 transition-gpu duration-300 hover:-translate-y-1 hover:border-ink/30 hover:shadow-md animate-slide-up">
       <span className="text-caption font-mono text-secondary uppercase tracking-wider">
         {label}
       </span>
@@ -694,7 +694,7 @@ function Section({ title, children }) {
   return (
     <section className="mt-12 animate-fade-in">
       <h2 className="text-h3 mb-6">{title}</h2>
-      <div className="bg-surface border border-border rounded-xl p-6 transition-all duration-300 hover:border-ink/20">
+      <div className="bg-surface border border-border rounded-xl p-6 transition-colors duration-300 hover:border-ink/20">
         {children}
       </div>
     </section>

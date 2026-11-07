@@ -233,6 +233,13 @@
     @apply bg-surface-muted border border-border text-ink rounded-xl transition-colors duration-200;
   }
 
+  /* 120fps Compositor-Safe Transition Primitive (placed in @layer components so duration-* utilities override cleanly) */
+  .transition-gpu {
+    transition-property: transform, opacity, color, background-color, border-color;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
   .table-row-interactive {
     font-variant-numeric: tabular-nums;
     @apply border-b border-border/60 hover:bg-surface-muted/70 transition-colors duration-150;
@@ -250,13 +257,7 @@
 }
 
 @layer utilities {
-  /* 120fps Compositor-Safe Transition & Layout Containment Primitives */
-  .transition-gpu {
-    transition-property: transform, opacity, color, background-color, border-color;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    transition-duration: 200ms;
-  }
-
+  /* 120fps Layout Containment & Scroll Isolation Primitives */
   .section-contain {
     contain: layout style;
   }

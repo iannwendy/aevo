@@ -383,7 +383,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                     if (s.id <= step) setStep(s.id);
                   }}
                   data-testid={`checkout-step-tab-${s.id}`}
-                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
+                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
                     isCurrent
                       ? 'bg-primary text-primary-foreground font-medium shadow-xs'
                       : isCompleted
@@ -546,7 +546,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                             type="button"
                             onClick={() => handleSelectSavedAddress(addr)}
                             data-testid={`select-saved-address-${addr.id}`}
-                            className={`p-3.5 rounded-xl border text-left transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] ${
+                            className={`p-3.5 rounded-xl border text-left transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] ${
                               isSelected
                                 ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
                                 : 'border-border bg-surface hover:border-ink/40'
@@ -649,7 +649,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                     type="button"
                     onClick={() => setShippingMethod('standard')}
                     data-testid="shipping-method-standard"
-                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
+                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
                       shippingMethod === 'standard'
                         ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
                         : 'border-border bg-surface hover:border-ink/40'
@@ -677,7 +677,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                     type="button"
                     onClick={() => setShippingMethod('express')}
                     data-testid="shipping-method-express"
-                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
+                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
                       shippingMethod === 'express'
                         ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
                         : 'border-border bg-surface hover:border-ink/40'
@@ -744,7 +744,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                       type="button"
                       onClick={() => setPaymentMethod(opt.value)}
                       data-testid={`payment-method-${opt.value}`}
-                      className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
+                      className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
                         paymentMethod === opt.value
                           ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
                           : 'border-border bg-surface hover:border-ink/40'

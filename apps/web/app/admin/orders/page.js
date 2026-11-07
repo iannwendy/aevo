@@ -190,7 +190,7 @@ export default function AdminOrdersPage() {
                     setDateRangePreset(preset.id);
                     setPage(1);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-all duration-200 active:scale-95 ${
+                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-gpu duration-200 active:scale-95 ${
                     dateRangePreset === preset.id
                       ? 'bg-primary text-primary-foreground font-medium shadow-xs'
                       : 'bg-surface-muted text-secondary hover:text-ink'

@@ -97,7 +97,7 @@ export default function AdminShell({ children }) {
       data-testid="admin-shell"
     >
       {/* Top Header */}
-      <header className="sticky top-0 z-40 h-[72px] bg-surface/90 backdrop-blur-md border-b border-border">
+      <header className="sticky top-0 z-40 h-[72px] bg-surface/90 backdrop-blur-md transform-gpu border-b border-border">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-full flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -106,7 +106,7 @@ export default function AdminShell({ children }) {
               data-testid="admin-mobile-menu-toggle"
               aria-expanded={mobileMenuOpen}
               aria-label="Toggle admin navigation"
-              className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-surface text-ink hover:bg-surface-muted focus-ring transition-all duration-200 active:scale-90"
+              className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-surface text-ink hover:bg-surface-muted focus-ring transition-gpu duration-200 active:scale-90"
             >
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
@@ -170,7 +170,7 @@ export default function AdminShell({ children }) {
                   href={item.href}
                   data-testid={item.testId}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-small font-medium transition-all duration-200 active:scale-[0.98] focus-ring ${
+                  className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-small font-medium transition-gpu duration-200 active:scale-[0.98] focus-ring ${
                     active
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'text-secondary hover:text-ink hover:bg-surface-muted hover:translate-x-1'
@@ -194,7 +194,7 @@ export default function AdminShell({ children }) {
         {mobileMenuOpen && (
           <div
             data-testid="admin-mobile-menu-drawer"
-            className="lg:hidden border-b border-border bg-surface px-4 py-4 space-y-1.5 animate-slide-down"
+            className="lg:hidden border-b border-border bg-surface px-4 py-4 space-y-1.5 animate-slide-down overscroll-contain"
           >
             {ADMIN_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -204,7 +204,7 @@ export default function AdminShell({ children }) {
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-small font-medium transition-all duration-200 active:scale-[0.98] ${
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-small font-medium transition-gpu duration-200 active:scale-[0.98] ${
                     active
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'text-secondary hover:text-ink hover:bg-surface-muted'

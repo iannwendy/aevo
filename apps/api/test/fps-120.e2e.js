@@ -54,6 +54,19 @@ function readWebFile(relPath) {
   return fs.readFileSync(path.join(WEB_DIR, relPath), 'utf8');
 }
 
+function collectWebSourceFiles(dir, acc = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '.next' || entry.name === 'node_modules') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectWebSourceFiles(full, acc);
+    } else if (/\.(js|jsx|ts|tsx|css)$/.test(entry.name)) {
+      acc.push(full);
+    }
+  }
+  return acc;
+}
+
 async function launchBrowser() {
   try {
     return await chromium.launch({ headless: true, channel: 'chrome' });
@@ -190,6 +203,129 @@ async function main() {
           `Expected touch-action: manipulation on .btn-interactive, got ${homeMetrics.touchAction}`
         );
         return `btn-primary=[${loginMetrics.btnTransitionProp}], btn-interactive=[${homeMetrics.transitionProp}], touchAction=manipulation`;
+      }
+    );
+
+    console.log('\n=== Group 2: Component-Wide Compositor Sweep, scaleX Bars & PDP Preload ===');
+
+    await runTest(
+      'FPS-04',
+      'Zero occurrences of transition-all remain across all apps/web JS/JSX/CSS source files',
+      async () => {
+        const files = collectWebSourceFiles(WEB_DIR);
+        const offenders = [];
+        for (const file of files) {
+          const content = fs.readFileSync(file, 'utf8');
+          if (content.includes('transition-all')) {
+            offenders.push(path.relative(WEB_DIR, file));
+          }
+        }
+        assert.equal(
+          offenders.length,
+          0,
+          `Found transition-all in ${offenders.length} file(s): ${offenders.join(', ')}`
+        );
+        return `Scanned ${files.length} source files — 0 transition-all occurrences`;
+      }
+    );
+
+    await runTest(
+      'FPS-05',
+      'Storefront & Catalog components use GPU-safe transitionProperty, header GPU layer promotion, and .section-contain isolation',
+      async () => {
+        await page.goto(`${WEB_URL}/`, { waitUntil: 'networkidle' });
+        const homeAudit = await page.evaluate(() => {
+          const header = document.querySelector('[data-testid="site-header"]');
+          const settingsPanel = document.querySelector('[data-testid="settings-menu-panel"]');
+          const containedSections = document.querySelectorAll('.section-contain');
+          const firstSectionContain = containedSections[0]
+            ? window.getComputedStyle(containedSections[0]).contain
+            : null;
+          return {
+            headerClass: header?.className || '',
+            settingsTransitionProp: settingsPanel
+              ? window.getComputedStyle(settingsPanel).transitionProperty
+              : null,
+            containedCount: containedSections.length,
+            firstSectionContain,
+          };
+        });
+
+        assert.ok(
+          homeAudit.headerClass.includes('transform-gpu'),
+          `Expected [data-testid="site-header"] to include transform-gpu, got: ${homeAudit.headerClass}`
+        );
+        assert.ok(homeAudit.settingsTransitionProp, 'Expected settings-menu-panel in DOM');
+        assert.equal(
+          homeAudit.settingsTransitionProp.includes('all'),
+          false,
+          `settings-menu-panel must not use transition-all, got: ${homeAudit.settingsTransitionProp}`
+        );
+        assert.ok(
+          homeAudit.containedCount >= 2,
+          `Expected >= 2 .section-contain sections on /, found ${homeAudit.containedCount}`
+        );
+        assert.ok(
+          homeAudit.firstSectionContain && homeAudit.firstSectionContain.includes('layout'),
+          `Expected contain: layout style on .section-contain, got: ${homeAudit.firstSectionContain}`
+        );
+
+        await page.goto(`${WEB_URL}/products`, { waitUntil: 'networkidle' });
+        const cardTransitionProp = await page.evaluate(() => {
+          const card = document.querySelector('[data-testid="product-card"]');
+          return card ? window.getComputedStyle(card).transitionProperty : null;
+        });
+        assert.ok(cardTransitionProp, 'Expected [data-testid="product-card"] on /products');
+        for (const forbidden of ['all', 'box-shadow', 'width', 'height']) {
+          assert.equal(
+            cardTransitionProp.split(',').map((s) => s.trim()).includes(forbidden),
+            false,
+            `ProductCard transitionProperty must not include "${forbidden}", got: ${cardTransitionProp}`
+          );
+        }
+        return `Header GPU layer + ${homeAudit.containedCount} contained sections + ProductCard=[${cardTransitionProp}]`;
+      }
+    );
+
+    await runTest(
+      'FPS-06',
+      'PDP rating distribution bars animate via GPU scaleX() instead of width and adjacent gallery images preload in idle time',
+      async () => {
+        const pdpSrc = readWebFile('components/product/ProductDetailClient.js');
+        assert.ok(
+          pdpSrc.includes('new window.Image()') || pdpSrc.includes('new Image()'),
+          'Expected adjacent gallery image preloading via Image() in ProductDetailClient.js'
+        );
+
+        await page.goto(`${WEB_URL}/products/macbook-pro-m3`, { waitUntil: 'networkidle' });
+        const barMetrics = await page.evaluate(() => {
+          const barRow = document.querySelector('[data-testid="rating-bar-5"]');
+          if (!barRow) return null;
+          const fill = barRow.querySelector(':scope > div > div');
+          if (!fill) return null;
+          const cs = window.getComputedStyle(fill);
+          return {
+            inlineWidth: fill.style.width,
+            inlineTransform: fill.style.transform,
+            transitionProp: cs.transitionProperty,
+            transformOrigin: cs.transformOrigin,
+          };
+        });
+        assert.ok(barMetrics, 'Expected [data-testid="rating-bar-5"] inner fill on PDP');
+        assert.equal(
+          barMetrics.inlineWidth,
+          '',
+          `Rating bar fill must not set inline style.width, got: ${barMetrics.inlineWidth}`
+        );
+        assert.ok(
+          barMetrics.inlineTransform.includes('scaleX('),
+          `Expected inline transform scaleX(...) on rating bar fill, got: ${barMetrics.inlineTransform}`
+        );
+        assert.ok(
+          barMetrics.transformOrigin.startsWith('0px'),
+          `Expected origin-left (0px ...) on rating bar fill, got: ${barMetrics.transformOrigin}`
+        );
+        return `Rating bar GPU transform=${barMetrics.inlineTransform}, transition=${barMetrics.transitionProp}`;
       }
     );
 

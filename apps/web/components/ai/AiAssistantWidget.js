@@ -660,7 +660,7 @@ export default function AiAssistantWidget() {
           onClick={() => setOpen(true)}
           data-testid="ai-chatbot-trigger"
           aria-label={t('ai.openChatAria')}
-          className="inline-flex items-center gap-2.5 px-4 h-11 rounded-full bg-primary text-primary-foreground border border-border shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-95 transition-all duration-200 focus-ring text-small font-medium"
+          className="inline-flex items-center gap-2.5 px-4 h-11 rounded-full bg-primary text-primary-foreground border border-border shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-95 transition-gpu duration-200 focus-ring text-small font-medium"
         >
           <Sparkles size={16} aria-hidden="true" />
           <span className="hidden sm:inline">{t('ai.advisorBadge')}</span>
@@ -674,7 +674,7 @@ export default function AiAssistantWidget() {
             expanded
               ? 'sm:w-[540px] max-h-[82vh] sm:max-h-[680px]'
               : 'sm:w-[410px] max-h-[78vh] sm:max-h-[600px]'
-          } flex flex-col rounded-2xl bg-surface border border-border shadow-2xl overflow-hidden animate-scale-in transition-all duration-200`}
+          } flex flex-col rounded-2xl bg-surface border border-border shadow-2xl overflow-hidden animate-scale-in transition-colors duration-200`}
         >
           {/* Header */}
           <div className="px-4 py-3 border-b border-border bg-canvas flex items-center justify-between gap-2">
@@ -789,7 +789,7 @@ export default function AiAssistantWidget() {
                         key={cap.label}
                         type="button"
                         onClick={() => sendQuery(cap.prompt)}
-                        className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-border hover:border-ink/40 text-left transition-all group"
+                        className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-border hover:border-ink/40 text-left transition-colors group"
                       >
                         <IconComp
                           size={13}
@@ -905,7 +905,7 @@ export default function AiAssistantWidget() {
                               key={rec.id}
                               href={`/products/${rec.slug}`}
                               data-testid="ai-recommended-product-card"
-                              className="flex items-center gap-3 p-2.5 rounded-xl bg-surface border border-border hover:border-ink/40 transition-all group"
+                              className="flex items-center gap-3 p-2.5 rounded-xl bg-surface border border-border hover:border-ink/40 transition-colors group"
                             >
                               <img
                                 src={rec.image || FALLBACK_PRODUCT_IMAGE}
@@ -1046,7 +1046,7 @@ export default function AiAssistantWidget() {
               onClick={() => sendQuery(input)}
               data-testid="ai-chatbot-send"
               aria-label={t('ai.sendBtn')}
-              className="h-10 px-3.5 rounded-xl bg-primary text-primary-foreground text-caption font-medium inline-flex items-center gap-1.5 disabled:opacity-50 hover:bg-primary/90 transition-all"
+              className="h-10 px-3.5 rounded-xl bg-primary text-primary-foreground text-caption font-medium inline-flex items-center gap-1.5 disabled:opacity-50 hover:bg-primary/90 transition-colors"
             >
               <Send size={13} />
               <span>{t('ai.sendBtn')}</span>

@@ -44,7 +44,7 @@ export function ThemeSwitcher({ className = '', compact = false, fullWidth = fal
             title={label}
             data-testid={`theme-btn-${value}`}
             onClick={() => setTheme(value)}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-medium tracking-wider transition-all duration-200 active:scale-95 focus-ring ${
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-medium tracking-wider transition-gpu duration-200 active:scale-95 focus-ring ${
               isSelected
                 ? 'bg-primary text-primary-foreground shadow-xs'
                 : 'text-secondary hover:text-ink hover:bg-surface/60'

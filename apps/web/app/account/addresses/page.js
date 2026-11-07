@@ -401,7 +401,7 @@ export default function AddressesPage() {
                   <article
                     key={addr.id}
                     data-testid="address-card"
-                    className={`relative z-0 bg-surface rounded-2xl border p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-md animate-slide-up ${
+                    className={`relative z-0 bg-surface rounded-2xl border p-6 flex flex-col justify-between transition-gpu duration-300 hover:-translate-y-1 hover:shadow-md animate-slide-up ${
                       addr.isDefault ? 'border-ink ring-1 ring-ink/10' : 'border-border hover:border-ink/30'
                     }`}
                   >

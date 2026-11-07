@@ -287,7 +287,7 @@ export default function HomeClient({ initialData }) {
             </div>
 
             <div className="lg:col-span-5 animate-scale-in stagger-2">
-              <div className="group relative flex flex-col justify-between rounded-2xl overflow-hidden border border-border bg-white p-4 sm:p-6 shadow-sm transition-all duration-500 hover:shadow-xl hover:border-ink/30">
+              <div className="group relative flex flex-col justify-between rounded-2xl overflow-hidden border border-border bg-white p-4 sm:p-6 shadow-sm transition-colors duration-500 hover:shadow-xl hover:border-ink/30">
                 <div className="relative w-full h-[220px] sm:h-[270px] lg:h-[290px] flex items-center justify-center overflow-hidden rounded-xl bg-white">
                   <img
                     src="https://macone.vn/wp-content/uploads/2025/09/MacBook_Pro_14-in_M5_Pro_Space_Black_PDP_Image_Position_1__VN-VI-768x768.jpg"
@@ -336,7 +336,7 @@ export default function HomeClient({ initialData }) {
       <section
         id="new-arrivals"
         data-testid="new-arrivals-section"
-        className="section-py border-t border-border"
+        className="section-py section-contain border-t border-border"
       >
         <div className="container-main">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
@@ -392,7 +392,7 @@ export default function HomeClient({ initialData }) {
       <section
         id="best-sellers"
         data-testid="best-sellers-section"
-        className="section-py border-t border-border bg-surface/40"
+        className="section-py section-contain border-t border-border bg-surface/40"
       >
         <div className="container-main">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
@@ -448,7 +448,7 @@ export default function HomeClient({ initialData }) {
       <section
         id="categories"
         data-testid="categories-section"
-        className="section-py border-t border-border"
+        className="section-py section-contain border-t border-border"
       >
         <div className="container-main">
           <div className="mb-8">
@@ -473,7 +473,7 @@ export default function HomeClient({ initialData }) {
                   data-testid={`category-card-${cat.slug}`}
                   className="group block animate-fade-in"
                 >
-                  <div className="h-full bg-surface rounded-2xl border border-border p-6 md:p-8 flex flex-col justify-between transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-hover:border-ink group-hover:shadow-lg">
+                  <div className="h-full bg-surface rounded-2xl border border-border p-6 md:p-8 flex flex-col justify-between transition-gpu duration-300 ease-out group-hover:-translate-y-1.5 group-hover:border-ink group-hover:shadow-lg">
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-caption font-mono text-secondary uppercase tracking-wider">
@@ -498,7 +498,7 @@ export default function HomeClient({ initialData }) {
 
                     <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between text-small font-medium text-ink">
                       <span>{t('home.exploreCategory', { name: localizedCatName })}</span>
-                      <ArrowRight className="w-5 h-5 text-secondary group-hover:text-ink group-hover:translate-x-1.5 transition-all duration-200" />
+                      <ArrowRight className="w-5 h-5 text-secondary group-hover:text-ink group-hover:translate-x-1.5 transition-gpu duration-200" />
                     </div>
                   </div>
                 </Link>
@@ -522,7 +522,7 @@ export default function HomeClient({ initialData }) {
           <section
             key={catMeta.slug}
             data-testid={`category-showcase-${catMeta.slug}`}
-            className={`section-py border-t border-border ${
+            className={`section-py section-contain border-t border-border ${
               idx % 2 === 1 ? 'bg-surface/40' : ''
             }`}
           >

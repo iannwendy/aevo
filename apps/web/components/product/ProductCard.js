@@ -30,7 +30,7 @@ export default function ProductCard({ product, viewMode = 'grid' }) {
     return (
       <article
         data-testid="product-card"
-        className="group bg-surface border border-border rounded-2xl p-4 md:p-6 flex flex-col sm:flex-row gap-6 transition-all duration-300 ease-out hover:-translate-y-1 hover:border-ink/40 hover:shadow-lg animate-fade-in"
+        className="group bg-surface border border-border rounded-2xl p-4 md:p-6 flex flex-col sm:flex-row gap-6 transition-gpu duration-300 ease-out hover:-translate-y-1 hover:border-ink/40 hover:shadow-lg animate-fade-in"
       >
         <Link
           href={`/products/${product.slug}`}
@@ -109,7 +109,7 @@ export default function ProductCard({ product, viewMode = 'grid' }) {
 
             <Link
               href={`/products/${product.slug}`}
-              className="inline-flex items-center gap-1.5 text-small font-medium text-ink hover:text-secondary transition-all duration-200 group-hover:translate-x-1"
+              className="inline-flex items-center gap-1.5 text-small font-medium text-ink hover:text-secondary transition-gpu duration-200 group-hover:translate-x-1"
             >
               {t('productCard.viewProduct')}
               <ArrowRight size={15} className="transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -123,7 +123,7 @@ export default function ProductCard({ product, viewMode = 'grid' }) {
   return (
     <article
       data-testid="product-card"
-      className="group bg-surface border border-border rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-300 ease-out hover:-translate-y-1.5 hover:border-ink/40 hover:shadow-lg animate-fade-in"
+      className="group bg-surface border border-border rounded-2xl overflow-hidden flex flex-col justify-between transition-gpu duration-300 ease-out hover:-translate-y-1.5 hover:border-ink/40 hover:shadow-lg animate-fade-in"
     >
       <div>
         <Link

@@ -265,7 +265,7 @@ export default function AccountOrdersPage() {
                     <article
                       key={order.id}
                       data-testid="order-card"
-                      className="group bg-surface border border-border rounded-2xl p-6 transition-all duration-300 hover:-translate-y-1 hover:border-ink/40 hover:shadow-md animate-slide-up"
+                      className="group bg-surface border border-border rounded-2xl p-6 transition-gpu duration-300 hover:-translate-y-1 hover:border-ink/40 hover:shadow-md animate-slide-up"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
                         <div>

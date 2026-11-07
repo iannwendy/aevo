@@ -474,7 +474,7 @@ export default function AdminDashboardPage() {
                   data-testid={`period-btn-${item.id}`}
                   aria-pressed={period === item.id}
                   onClick={() => setPeriod(item.id)}
-                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-all duration-200 active:scale-95 ${
+                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-gpu duration-200 active:scale-95 ${
                     period === item.id
                       ? 'bg-primary text-primary-foreground font-medium shadow-xs'
                       : 'text-secondary hover:text-ink hover:bg-surface-muted'
@@ -756,8 +756,12 @@ export default function AdminDashboardPage() {
                       </div>
                       <div className="w-full h-2 rounded-full bg-border overflow-hidden mb-2">
                         <div
-                          className="h-full bg-primary rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(4, cat.sharePercent || 0))}%` }}
+                          className="w-full h-full bg-primary rounded-full origin-left transition-transform duration-300 ease-out"
+                          style={{
+                            transform: `scaleX(${
+                              Math.min(100, Math.max(4, cat.sharePercent || 0)) / 100
+                            })`,
+                          }}
                         />
                       </div>
                       <div className="flex items-center justify-between text-caption font-mono text-secondary">

@@ -422,7 +422,7 @@ export default function VnAddressSelector({
             data-testid={`${cityTestId}-trigger`}
             aria-expanded={openDropdown === 'province'}
             aria-haspopup="listbox"
-            className={`w-full h-12 px-3 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-all duration-150 focus-ring ${
+            className={`w-full h-12 px-3 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-colors duration-150 focus-ring ${
               openDropdown === 'province'
                 ? 'border-ink bg-surface ring-1 ring-ink shadow-xs'
                 : 'border-border bg-canvas hover:border-ink/40'
@@ -596,7 +596,7 @@ export default function VnAddressSelector({
             data-testid={`${wardTestId}-trigger`}
             aria-expanded={openDropdown === 'ward'}
             aria-haspopup="listbox"
-            className={`w-full h-12 px-3 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-all duration-150 focus-ring ${
+            className={`w-full h-12 px-3 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-colors duration-150 focus-ring ${
               openDropdown === 'ward'
                 ? 'border-ink bg-surface ring-1 ring-ink shadow-xs'
                 : 'border-border bg-canvas hover:border-ink/40'

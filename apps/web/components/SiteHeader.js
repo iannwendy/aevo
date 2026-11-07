@@ -62,7 +62,7 @@ export default function SiteHeader() {
   return (
     <header
       data-testid="site-header"
-      className="fixed top-0 left-0 right-0 z-50 bg-surface/80 backdrop-blur-md border-b border-border transition-colors duration-200"
+      className="fixed top-0 left-0 right-0 z-50 bg-surface/80 backdrop-blur-md transform-gpu border-b border-border transition-colors duration-200"
     >
       <div className="container-main h-[72px] flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -73,7 +73,7 @@ export default function SiteHeader() {
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-navigation-drawer"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-surface text-ink hover:bg-surface-muted hover:-translate-y-0.5 active:scale-95 transition-all duration-200 focus-ring"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-surface text-ink hover:bg-surface-muted hover:-translate-y-0.5 active:scale-95 transition-gpu duration-200 focus-ring"
           >
             {mobileMenuOpen ? (
               <X size={18} aria-hidden="true" className="animate-scale-in" />
@@ -117,7 +117,7 @@ export default function SiteHeader() {
           <Link
             href="/cart"
             data-testid="header-cart-link"
-            className="group text-small font-medium text-ink hover:text-secondary transition-all duration-200 hover:-translate-y-0.5 active:scale-95 focus-ring rounded inline-flex items-center gap-1.5"
+            className="group text-small font-medium text-ink hover:text-secondary transition-gpu duration-200 hover:-translate-y-0.5 active:scale-95 focus-ring rounded inline-flex items-center gap-1.5"
           >
             <span>{t('header.cart')}</span>
             <span
@@ -137,7 +137,7 @@ export default function SiteHeader() {
           id="mobile-navigation-drawer"
           data-testid="mobile-menu-drawer"
           aria-label={t('header.primaryNavAria')}
-          className="lg:hidden border-t border-border bg-surface shadow-lg animate-slide-down"
+          className="lg:hidden border-t border-border bg-surface shadow-lg animate-slide-down overscroll-contain"
         >
           <div className="container-main py-4 flex flex-col gap-1">
             {NAV_LINKS.map((link) => (
@@ -145,7 +145,7 @@ export default function SiteHeader() {
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2.5 rounded-xl text-small font-medium text-ink hover:bg-surface-muted hover:translate-x-1 transition-all duration-200 focus-ring"
+                className="px-3 py-2.5 rounded-xl text-small font-medium text-ink hover:bg-surface-muted hover:translate-x-1 transition-gpu duration-200 focus-ring"
               >
                 {t(link.key)}
               </Link>

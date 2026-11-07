@@ -349,14 +349,14 @@ export default function AdminDiscountsPage() {
                             </div>
                             <div className="w-full h-1.5 rounded-full bg-border overflow-hidden">
                               <div
-                                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                                className={`w-full h-full rounded-full origin-left transition-transform duration-500 ease-out ${
                                   isExhausted ? 'bg-warning' : 'bg-primary'
                                 }`}
                                 style={{
-                                  width: `${Math.min(
-                                    100,
-                                    (discount.usedCount / Math.max(1, discount.maxUses)) * 100
-                                  )}%`,
+                                  transform: `scaleX(${Math.min(
+                                    1,
+                                    discount.usedCount / Math.max(1, discount.maxUses)
+                                  )})`,
                                 }}
                               />
                             </div>

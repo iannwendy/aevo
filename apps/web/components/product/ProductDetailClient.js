@@ -270,6 +270,29 @@ export default function ProductDetailClient({
   const activeImage = images[activeImageIndex] || images[0];
   const touchStartRef = useRef({ x: 0, y: 0 });
 
+  // Preload adjacent gallery images in idle time so Next/Prev/Thumbnail clicks decode in 0ms
+  useEffect(() => {
+    if (typeof window === 'undefined' || images.length <= 1) return;
+    const schedule =
+      window.requestIdleCallback || ((cb) => window.setTimeout(cb, 60));
+    const cancel = window.cancelIdleCallback || window.clearTimeout;
+    const handle = schedule(() => {
+      const neighborIndices = [
+        (activeImageIndex + 1) % images.length,
+        (activeImageIndex - 1 + images.length) % images.length,
+      ];
+      for (const idx of neighborIndices) {
+        const url = images[idx]?.url;
+        if (url) {
+          const preloader = new window.Image();
+          preloader.decoding = 'async';
+          preloader.src = url;
+        }
+      }
+    });
+    return () => cancel(handle);
+  }, [images, activeImageIndex]);
+
   const handlePrevImage = useCallback(() => {
     if (!images.length) return;
     setActiveImageIndex((prev) => (prev - 1 + images.length) % images.length);
@@ -515,7 +538,7 @@ export default function ProductDetailClient({
                     onClick={handlePrevImage}
                     data-testid="gallery-prev-button"
                     aria-label="Previous image"
-                    className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-ink hover:text-primary-foreground hover:border-ink active:scale-95 transition-all duration-200 flex items-center justify-center"
+                    className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-ink hover:text-primary-foreground hover:border-ink active:scale-95 transition-gpu duration-200 flex items-center justify-center"
                   >
                     <ChevronLeft size={20} />
                   </button>
@@ -524,7 +547,7 @@ export default function ProductDetailClient({
                     onClick={handleNextImage}
                     data-testid="gallery-next-button"
                     aria-label="Next image"
-                    className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-ink hover:text-primary-foreground hover:border-ink active:scale-95 transition-all duration-200 flex items-center justify-center"
+                    className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-ink hover:text-primary-foreground hover:border-ink active:scale-95 transition-gpu duration-200 flex items-center justify-center"
                   >
                     <ChevronRight size={20} />
                   </button>
@@ -565,7 +588,7 @@ export default function ProductDetailClient({
                     onClick={() => setActiveImageIndex(idx)}
                     data-testid={`product-gallery-thumb-${idx}`}
                     aria-label={`View image ${idx + 1}`}
-                    className={`aspect-[4/3] rounded-xl overflow-hidden bg-white p-2 border-2 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
+                    className={`aspect-[4/3] rounded-xl overflow-hidden bg-white p-2 border-2 transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
                       isSelected
                         ? 'border-ink ring-2 ring-ink/20 shadow-xs'
                         : 'border-border opacity-75 hover:opacity-100'
@@ -692,7 +715,7 @@ export default function ProductDetailClient({
                         onClick={() => setSelectedVariantId(variant.id)}
                         data-testid={`variant-option-${idx}`}
                         aria-pressed={isSelected}
-                        className={`w-full p-4 rounded-xl border text-left transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] flex items-center justify-between gap-4 ${
+                        className={`w-full p-4 rounded-xl border text-left transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] flex items-center justify-between gap-4 ${
                           isSelected
                             ? 'border-ink bg-surface ring-1 ring-ink shadow-sm'
                             : 'border-border bg-surface/60 hover:border-ink/50 hover:shadow-xs'
@@ -739,7 +762,7 @@ export default function ProductDetailClient({
                       disabled={quantity <= 1 || currentStock <= 0}
                       data-testid="quantity-decrease"
                       aria-label="Decrease quantity"
-                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg inline-flex items-center justify-center text-ink hover:bg-canvas active:scale-90 transition-all duration-150 disabled:opacity-40 disabled:active:scale-100"
+                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg inline-flex items-center justify-center text-ink hover:bg-canvas active:scale-90 transition-gpu duration-150 disabled:opacity-40 disabled:active:scale-100"
                     >
                       <Minus size={15} />
                     </button>
@@ -758,7 +781,7 @@ export default function ProductDetailClient({
                       disabled={quantity >= currentStock || currentStock <= 0}
                       data-testid="quantity-increase"
                       aria-label="Increase quantity"
-                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg inline-flex items-center justify-center text-ink hover:bg-canvas active:scale-90 transition-all duration-150 disabled:opacity-40 disabled:active:scale-100"
+                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg inline-flex items-center justify-center text-ink hover:bg-canvas active:scale-90 transition-gpu duration-150 disabled:opacity-40 disabled:active:scale-100"
                     >
                       <Plus size={15} />
                     </button>
@@ -828,7 +851,7 @@ export default function ProductDetailClient({
         {/* Technical Specifications Section */}
         <section
           data-testid="product-specifications"
-          className="mt-16 pt-12 border-t border-border"
+          className="mt-16 pt-12 border-t border-border section-contain"
         >
           <h2 className="text-h2 mb-6">{t('productDetail.techSpecsTitle')}</h2>
           <div className="bg-surface border border-border rounded-2xl overflow-hidden">
@@ -895,7 +918,7 @@ export default function ProductDetailClient({
         <section
           id="reviews"
           data-testid="reviews-section"
-          className="mt-16 pt-12 border-t border-border"
+          className="mt-16 pt-12 border-t border-border section-contain"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
             <div>
@@ -984,8 +1007,8 @@ export default function ProductDetailClient({
                         <span className="w-10 font-mono text-secondary">{star} ★</span>
                         <div className="flex-1 h-2 rounded-full bg-canvas overflow-hidden">
                           <div
-                            className="h-full bg-ink rounded-full transition-all duration-300"
-                            style={{ width: `${pct}%` }}
+                            className="w-full h-full bg-ink rounded-full origin-left transition-transform duration-300 ease-out"
+                            style={{ transform: `scaleX(${pct / 100})` }}
                           />
                         </div>
                         <span className="w-8 text-right font-mono text-secondary">
@@ -1079,7 +1102,7 @@ export default function ProductDetailClient({
                             onMouseLeave={() => setHoverRating(0)}
                             data-testid={`star-option-${star}`}
                             aria-label={`Rate ${star} stars`}
-                            className="p-1.5 rounded-lg hover:bg-canvas transition-all duration-150 hover:scale-125 active:scale-95"
+                            className="p-1.5 rounded-lg hover:bg-canvas transition-gpu duration-150 hover:scale-125 active:scale-95"
                           >
                             <Star
                               size={22}
@@ -1206,7 +1229,7 @@ export default function ProductDetailClient({
                       <article
                         key={rev.id}
                         data-testid="review-item"
-                        className="bg-surface border border-border rounded-2xl p-5 md:p-6 transition-all duration-300 hover:-translate-y-0.5 hover:border-ink/30 hover:shadow-sm animate-slide-up"
+                        className="bg-surface border border-border rounded-2xl p-5 md:p-6 transition-gpu duration-300 hover:-translate-y-0.5 hover:border-ink/30 hover:shadow-sm animate-slide-up"
                       >
                         <div className="flex items-start justify-between gap-4">
                           <div>
