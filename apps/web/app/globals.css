@@ -101,6 +101,18 @@
     @apply bg-canvas text-ink font-sans antialiased;
   }
 
+  /* 120Hz zero-delay tap & touch responsiveness across interactive controls */
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role='button'] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   select {
     appearance: none;
     -webkit-appearance: none;
@@ -130,9 +142,10 @@
 }
 
 @layer components {
-  /* Button variants with tactile hover lift, active press & sheen */
+  /* Button variants with tactile hover lift, active press & sheen (GPU-composited) */
   .btn-primary {
-    @apply relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-small bg-primary text-primary-foreground hover:bg-primary/90 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.97] transition-all duration-200 ease-out disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none;
+    @apply relative overflow-hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-small bg-primary text-primary-foreground hover:bg-primary/90 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.97] duration-200 ease-out disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   .btn-primary::after {
@@ -155,15 +168,18 @@
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-small bg-surface border border-border text-ink hover:bg-surface-muted hover:border-ink/40 hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.97] transition-all duration-200 ease-out disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-small bg-surface border border-border text-ink hover:bg-surface-muted hover:border-ink/40 hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.97] duration-200 ease-out disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl font-medium text-small text-ink hover:bg-surface-muted hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all duration-200 ease-out;
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl font-medium text-small text-ink hover:bg-surface-muted hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] duration-200 ease-out;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   .btn-interactive {
-    @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.97] disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
+    @apply duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.97] disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   /* Animated navigation link underline */
@@ -191,7 +207,7 @@
 
   /* Form controls */
   .input-field {
-    @apply w-full h-11 px-3.5 rounded-xl border border-border bg-canvas text-ink text-small placeholder:text-secondary focus-ring transition-all duration-200 hover:border-ink/40 focus:border-ink focus:shadow-sm;
+    @apply w-full h-11 px-3.5 rounded-xl border border-border bg-canvas text-ink text-small placeholder:text-secondary focus-ring transition-colors duration-200 hover:border-ink/40 focus:border-ink focus:shadow-sm;
   }
 
   select.input-field {
@@ -200,19 +216,21 @@
 
   /* Surface & Admin Data Table helpers */
   .surface-card {
-    @apply bg-surface border border-border text-ink rounded-2xl transition-all duration-300 ease-out;
+    @apply bg-surface border border-border text-ink rounded-2xl transition-colors duration-300 ease-out;
   }
 
   .card-interactive {
-    @apply bg-surface border border-border text-ink rounded-2xl transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg hover:border-ink/40;
+    @apply bg-surface border border-border text-ink rounded-2xl duration-300 ease-out hover:-translate-y-1 hover:shadow-lg hover:border-ink/40;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   .hover-lift {
-    @apply transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-md;
+    @apply duration-200 ease-out hover:-translate-y-1 hover:shadow-md;
+    transition-property: transform, opacity, color, background-color, border-color;
   }
 
   .surface-muted-panel {
-    @apply bg-surface-muted border border-border text-ink rounded-xl transition-all duration-200;
+    @apply bg-surface-muted border border-border text-ink rounded-xl transition-colors duration-200;
   }
 
   .table-row-interactive {
@@ -232,6 +250,22 @@
 }
 
 @layer utilities {
+  /* 120fps Compositor-Safe Transition & Layout Containment Primitives */
+  .transition-gpu {
+    transition-property: transform, opacity, color, background-color, border-color;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  .section-contain {
+    contain: layout style;
+  }
+
+  .overscroll-contain-panel {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
   /* Stagger animation delays */
   .stagger-1 {
     animation-delay: 50ms;
