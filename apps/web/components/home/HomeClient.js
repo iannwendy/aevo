@@ -157,19 +157,21 @@ export default function HomeClient({ initialData }) {
         page: targetPage,
         limit: HOME_SECTION_LIMIT,
       });
-      setCategorySections((prev) => ({
-        ...prev,
-        [slug]: {
-          products: res.data?.products || [],
-          pagination: res.data?.pagination || {
-            page: targetPage,
-            limit: HOME_SECTION_LIMIT,
-            total: 0,
-            totalPages: 1,
+      startTransition(() => {
+        setCategorySections((prev) => ({
+          ...prev,
+          [slug]: {
+            products: res.data?.products || [],
+            pagination: res.data?.pagination || {
+              page: targetPage,
+              limit: HOME_SECTION_LIMIT,
+              total: 0,
+              totalPages: 1,
+            },
+            loading: false,
           },
-          loading: false,
-        },
-      }));
+        }));
+      });
     } catch (err) {
       console.error(`Failed to paginate ${slug}:`, err);
       setCategorySections((prev) => ({
@@ -183,15 +185,11 @@ export default function HomeClient({ initialData }) {
   }, []);
 
   const handleNewArrivalsPageChange = useCallback((nextPage) => {
-    startTransition(() => {
-      setNewArrivalsPage(nextPage);
-    });
+    setNewArrivalsPage(nextPage);
   }, []);
 
   const handleBestSellersPageChange = useCallback((nextPage) => {
-    startTransition(() => {
-      setBestSellersPage(nextPage);
-    });
+    setBestSellersPage(nextPage);
   }, []);
 
   const newArrivalsPaged = paginateSlice(newArrivalsAll, newArrivalsPage, HOME_SECTION_LIMIT);

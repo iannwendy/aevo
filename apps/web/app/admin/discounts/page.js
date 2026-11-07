@@ -96,11 +96,11 @@ export default function AdminDiscountsPage() {
       });
       setCode('');
       setDescription('');
+      await loadDiscounts();
       setFeedback({
         type: 'success',
         message: `Discount code ${normalizedCode} created (max ${parsedMax} uses, no expiration).`,
       });
-      loadDiscounts();
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -115,11 +115,11 @@ export default function AdminDiscountsPage() {
     setFeedback(null);
     try {
       await discountsApi.delete(discount.id);
+      await loadDiscounts();
       setFeedback({
         type: 'success',
         message: `Code ${discount.code} deactivated (isActive = false).`,
       });
-      loadDiscounts();
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -132,11 +132,11 @@ export default function AdminDiscountsPage() {
     setFeedback(null);
     try {
       await discountsApi.update(discount.id, { isActive: true });
+      await loadDiscounts();
       setFeedback({
         type: 'success',
         message: `Code ${discount.code} reactivated.`,
       });
-      loadDiscounts();
     } catch (err) {
       setFeedback({
         type: 'error',

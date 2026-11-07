@@ -3,7 +3,11 @@
  *
  * Verifies:
  *   Group 1: CSS Compositor Pipeline & Global Motion Foundation (FPS-01 .. FPS-03)
- *   (Expanded incrementally across Steps 2 .. 6 following strict TDD)
+ *   Group 2: Component-Wide Compositor Sweep, scaleX Bars & PDP Preload (FPS-04 .. FPS-06)
+ *   Group 3: React 18 Concurrent Rendering, Optimistic Cart & Recharts Tuning (FPS-07 .. FPS-09)
+ *   Group 4: VnAddressSelector O(1) Pre-Indexed Search & Zero Reflow (FPS-10 .. FPS-11)
+ *   Group 5: AiAssistantWidget 120Hz requestAnimationFrame Engine & Memoized Bubbles (FPS-12 .. FPS-13)
+ *   Group 6: Live Production Frame-Budget, CLS & Long-Task Telemetry (FPS-14 .. FPS-18)
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -665,6 +669,418 @@ async function main() {
           `Expected 0 main-thread blocking frames (>50ms) during AI streaming, got ${streamTelemetry.blockingFrames}`
         );
         return `Sampled ${streamTelemetry.sampleCount} frames during live AI stream — p95=${streamTelemetry.p95Ms}ms, blocking(>50ms)=0`;
+      }
+    );
+
+    console.log('\n=== Group 6: Live Production Frame-Budget, CLS & Long-Task Telemetry ===');
+
+    const runtimeGuard = {
+      consoleErrors: [],
+      consoleWarnings: [],
+      pageErrors: [],
+      serverErrors: [],
+      active: false,
+      reset() {
+        this.consoleErrors.length = 0;
+        this.consoleWarnings.length = 0;
+        this.pageErrors.length = 0;
+        this.serverErrors.length = 0;
+        this.active = true;
+      },
+      assertClean(label) {
+        this.active = false;
+        assert.equal(
+          this.pageErrors.length,
+          0,
+          `[${label}] Uncaught pageerror(s): ${JSON.stringify(this.pageErrors)}`
+        );
+        assert.equal(
+          this.consoleErrors.length,
+          0,
+          `[${label}] Console error(s): ${JSON.stringify(this.consoleErrors)}`
+        );
+        assert.equal(
+          this.consoleWarnings.length,
+          0,
+          `[${label}] Console warning(s): ${JSON.stringify(this.consoleWarnings)}`
+        );
+        assert.equal(
+          this.serverErrors.length,
+          0,
+          `[${label}] HTTP 5xx response(s): ${JSON.stringify(this.serverErrors)}`
+        );
+      },
+    };
+
+    page.on('console', (msg) => {
+      if (!runtimeGuard.active) return;
+      const type = msg.type();
+      if (type === 'error') runtimeGuard.consoleErrors.push(msg.text());
+      else if (type === 'warning') runtimeGuard.consoleWarnings.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      if (!runtimeGuard.active) return;
+      runtimeGuard.pageErrors.push(err?.message || String(err));
+    });
+    page.on('response', (res) => {
+      if (!runtimeGuard.active) return;
+      if (res.status() >= 500) {
+        runtimeGuard.serverErrors.push({ url: res.url(), status: res.status() });
+      }
+    });
+
+    async function startPerfTelemetry() {
+      await page.evaluate(() => {
+        window.__aevoPerf = {
+          unexpectedCls: 0,
+          totalShift: 0,
+          longTasks: [],
+          frameDeltas: [],
+          running: true,
+          observers: [],
+        };
+
+        try {
+          const clsObs = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              window.__aevoPerf.totalShift += entry.value;
+              if (!entry.hadRecentInput) {
+                window.__aevoPerf.unexpectedCls += entry.value;
+              }
+            }
+          });
+          clsObs.observe({ type: 'layout-shift', buffered: false });
+          window.__aevoPerf.observers.push(clsObs);
+        } catch {
+          // Ignore if layout-shift observer unsupported
+        }
+
+        try {
+          const ltObs = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (entry.duration > 50) {
+                window.__aevoPerf.longTasks.push(Number(entry.duration.toFixed(2)));
+              }
+            }
+          });
+          ltObs.observe({ type: 'longtask', buffered: false });
+          window.__aevoPerf.observers.push(ltObs);
+        } catch {
+          // Ignore if longtask observer unsupported
+        }
+
+        let prev = performance.now();
+        function tick(now) {
+          window.__aevoPerf.frameDeltas.push(now - prev);
+          prev = now;
+          if (window.__aevoPerf.running) {
+            requestAnimationFrame(tick);
+          }
+        }
+        requestAnimationFrame(tick);
+      });
+    }
+
+    async function stopPerfTelemetry() {
+      await page.waitForTimeout(80);
+      return page.evaluate(() => {
+        const state = window.__aevoPerf;
+        if (!state) {
+          return { unexpectedCls: 0, totalShift: 0, longTasks: [], sampleCount: 0, p95Ms: 0 };
+        }
+        state.running = false;
+        for (const obs of state.observers) {
+          const records = obs.takeRecords ? obs.takeRecords() : [];
+          for (const entry of records) {
+            if (entry.entryType === 'layout-shift') {
+              state.totalShift += entry.value;
+              if (!entry.hadRecentInput) state.unexpectedCls += entry.value;
+            } else if (entry.entryType === 'longtask' && entry.duration > 50) {
+              state.longTasks.push(Number(entry.duration.toFixed(2)));
+            }
+          }
+          obs.disconnect();
+        }
+        const deltas = state.frameDeltas.slice(1);
+        const sorted = [...deltas].sort((a, b) => a - b);
+        const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
+        return {
+          unexpectedCls: Number(state.unexpectedCls.toFixed(5)),
+          totalShift: Number(state.totalShift.toFixed(5)),
+          longTasks: state.longTasks,
+          sampleCount: deltas.length,
+          p95Ms: Number(p95.toFixed(2)),
+        };
+      });
+    }
+
+    await runTest(
+      'FPS-14',
+      'Storefront (/) continuous rAF scroll sweep (top -> bottom -> top) maintains CLS < 0.05, 0 long tasks (>50ms), and 0 console errors',
+      async () => {
+        runtimeGuard.reset();
+        await page.goto(`${WEB_URL}/`, { waitUntil: 'networkidle' });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await startPerfTelemetry();
+
+        await page.evaluate(async () => {
+          const maxScroll = Math.min(
+            document.documentElement.scrollHeight - window.innerHeight,
+            2600
+          );
+          const steps = 32;
+          const stepPx = Math.max(40, Math.ceil(maxScroll / steps));
+
+          await new Promise((resolve) => {
+            let frame = 0;
+            function sweep() {
+              if (frame < steps) {
+                window.scrollBy(0, stepPx);
+              } else if (frame < steps * 2) {
+                window.scrollBy(0, -stepPx);
+              } else {
+                window.scrollTo(0, 0);
+                resolve();
+                return;
+              }
+              frame += 1;
+              requestAnimationFrame(sweep);
+            }
+            requestAnimationFrame(sweep);
+          });
+        });
+
+        const telemetry = await stopPerfTelemetry();
+        assert.ok(
+          telemetry.sampleCount >= 40,
+          `Expected >= 40 rAF frames sampled during storefront scroll sweep, got ${telemetry.sampleCount}`
+        );
+        assert.ok(
+          telemetry.unexpectedCls < 0.05,
+          `Expected Storefront scroll CLS < 0.05, got ${telemetry.unexpectedCls}`
+        );
+        assert.equal(
+          telemetry.longTasks.length,
+          0,
+          `Expected 0 main-thread long tasks (>50ms) during Storefront scroll, got ${JSON.stringify(telemetry.longTasks)}`
+        );
+        runtimeGuard.assertClean('FPS-14');
+        return `${telemetry.sampleCount} rAF frames swept — CLS=${telemetry.unexpectedCls}, p95=${telemetry.p95Ms}ms, longTasks=0`;
+      }
+    );
+
+    await runTest(
+      'FPS-15',
+      'Catalog (/products) rapid filter, sort & Grid/List view transitions stay within 8.33ms sync dispatch budget with CLS < 0.05 and 0 long tasks',
+      async () => {
+        runtimeGuard.reset();
+        await page.goto(`${WEB_URL}/products`, { waitUntil: 'networkidle' });
+        await startPerfTelemetry();
+
+        // Measure synchronous event-handler commit duration on Grid <-> List view switch (startTransition)
+        const syncDispatchMs = await page.evaluate(() => {
+          const listBtn = document.querySelector('[data-testid="view-mode-list"]');
+          const gridBtn = document.querySelector('[data-testid="view-mode-grid"]');
+          const t0 = performance.now();
+          listBtn.click();
+          const tList = performance.now() - t0;
+          const t1 = performance.now();
+          gridBtn.click();
+          const tGrid = performance.now() - t1;
+          return {
+            listMs: Number(tList.toFixed(2)),
+            gridMs: Number(tGrid.toFixed(2)),
+            avgMs: Number(((tList + tGrid) / 2).toFixed(2)),
+          };
+        });
+
+        const sortSelect = page.getByTestId('catalog-sort-select');
+        await sortSelect.selectOption('price_asc');
+        await page.waitForTimeout(150);
+        await sortSelect.selectOption('price_desc');
+        await page.waitForTimeout(150);
+
+        await page.getByTestId('desktop-category-laptops').click();
+        await page.waitForURL('**/products*category=laptops*');
+        await page.getByTestId('desktop-reset-filters').click();
+        await page.waitForURL(`${WEB_URL}/products`);
+
+        const telemetry = await stopPerfTelemetry();
+        assert.ok(
+          syncDispatchMs.avgMs <= 8.33,
+          `Expected average synchronous Grid/List transition dispatch <= 8.33ms, got ${syncDispatchMs.avgMs}ms (list=${syncDispatchMs.listMs}ms, grid=${syncDispatchMs.gridMs}ms)`
+        );
+        assert.ok(
+          telemetry.unexpectedCls < 0.05,
+          `Expected Catalog filter/view CLS < 0.05, got ${telemetry.unexpectedCls}`
+        );
+        assert.equal(
+          telemetry.longTasks.length,
+          0,
+          `Expected 0 long tasks (>50ms) during Catalog interactions, got ${JSON.stringify(telemetry.longTasks)}`
+        );
+        runtimeGuard.assertClean('FPS-15');
+        return `Grid/List sync dispatch avg=${syncDispatchMs.avgMs}ms (<=8.33ms), CLS=${telemetry.unexpectedCls}, longTasks=0`;
+      }
+    );
+
+    await runTest(
+      'FPS-16',
+      'Product Detail (/products/macbook-pro-m3) rapid gallery, variant & quantity stepper switching maintains CLS < 0.05 and 0 long tasks',
+      async () => {
+        runtimeGuard.reset();
+        await page.goto(`${WEB_URL}/products/macbook-pro-m3`, { waitUntil: 'networkidle' });
+        // Allow idle preloader to warm adjacent gallery frames
+        await page.waitForTimeout(200);
+        await startPerfTelemetry();
+
+        const thumb1 = page.getByTestId('product-gallery-thumb-1');
+        const thumb0 = page.getByTestId('product-gallery-thumb-0');
+        if (await thumb1.isVisible()) {
+          await thumb1.click();
+          await thumb0.click();
+        }
+
+        const variantButtons = page.locator('[data-testid^="variant-option-"]');
+        if ((await variantButtons.count()) >= 2) {
+          await variantButtons.nth(1).click();
+          await variantButtons.nth(0).click();
+        }
+
+        const incBtn = page.getByTestId('quantity-increase');
+        const decBtn = page.getByTestId('quantity-decrease');
+        await incBtn.click();
+        await incBtn.click();
+        await decBtn.click();
+        await decBtn.click();
+        assert.equal((await page.getByTestId('quantity-value').textContent()).trim(), '1');
+
+        const telemetry = await stopPerfTelemetry();
+        assert.ok(
+          telemetry.unexpectedCls < 0.05,
+          `Expected PDP interaction CLS < 0.05, got ${telemetry.unexpectedCls}`
+        );
+        assert.equal(
+          telemetry.longTasks.length,
+          0,
+          `Expected 0 long tasks (>50ms) during PDP interactions, got ${JSON.stringify(telemetry.longTasks)}`
+        );
+        runtimeGuard.assertClean('FPS-16');
+        return `PDP gallery + variant + quantity rapid switches — CLS=${telemetry.unexpectedCls}, longTasks=0`;
+      }
+    );
+
+    await runTest(
+      'FPS-17',
+      'Live Theme (Light <-> Dark) & Language (ENG <-> VIE) switching achieves CLS === 0 with zero long tasks',
+      async () => {
+        runtimeGuard.reset();
+        await page.goto(`${WEB_URL}/`, { waitUntil: 'networkidle' });
+        await page.getByTestId('settings-menu-trigger').first().click();
+        await page.getByTestId('theme-btn-dark').waitFor({ state: 'visible', timeout: 5000 });
+
+        await startPerfTelemetry();
+
+        await page.getByTestId('theme-btn-dark').click();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.classList.contains('dark')),
+          true,
+          'Expected html.dark after clicking Dark theme'
+        );
+
+        await page.getByTestId('theme-btn-light').click();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.classList.contains('dark')),
+          false,
+          'Expected Light theme restored'
+        );
+
+        await page.getByTestId('lang-btn-vi').click();
+        assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
+
+        await page.getByTestId('lang-btn-en').click();
+        assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+
+        await page.keyboard.press('Escape');
+
+        const telemetry = await stopPerfTelemetry();
+        assert.equal(
+          telemetry.unexpectedCls,
+          0,
+          `Expected zero unexpected layout shift (CLS === 0) on Theme/Language switch, got ${telemetry.unexpectedCls}`
+        );
+        assert.equal(
+          telemetry.longTasks.length,
+          0,
+          `Expected 0 long tasks (>50ms) during Theme/Language switching, got ${JSON.stringify(telemetry.longTasks)}`
+        );
+        runtimeGuard.assertClean('FPS-17');
+        return `Theme (Light<->Dark) & Locale (ENG<->VIE) live swap — CLS=${telemetry.unexpectedCls}, longTasks=0`;
+      }
+    );
+
+    await runTest(
+      'FPS-18',
+      'Authenticated Admin Dashboard (/admin) Recharts SVG charts & Advanced period switching (year/quarter/month/week) run with CLS < 0.05 and 0 long tasks',
+      async () => {
+        runtimeGuard.reset();
+        await page.goto(`${WEB_URL}/login`, { waitUntil: 'networkidle' });
+        const authRes = await page.evaluate(
+          async ({ apiUrl }) => {
+            const res = await fetch(`${apiUrl}/api/auth/login`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: 'admin@aevo.com', password: 'admin123' }),
+            });
+            const data = await res.json();
+            if (res.ok && data.token) {
+              localStorage.setItem('token', data.token);
+              localStorage.setItem('user', JSON.stringify(data.user));
+            }
+            return res.status;
+          },
+          { apiUrl: API_URL }
+        );
+        assert.equal(authRes, 200, `Expected Admin login 200 OK, got ${authRes}`);
+
+        await page.goto(`${WEB_URL}/admin`, { waitUntil: 'networkidle' });
+        await page.getByTestId('simple-dashboard-section').waitFor({ state: 'visible', timeout: 8000 });
+        await page.waitForTimeout(300);
+
+        const chartCount = await page.locator('.recharts-surface').count();
+        assert.ok(chartCount >= 2, `Expected >= 2 Recharts SVG surfaces on /admin, found ${chartCount}`);
+
+        await page.getByTestId('advanced-dashboard-section').scrollIntoViewIfNeeded();
+        await startPerfTelemetry();
+
+        for (const period of ['quarter', 'month', 'week', 'year']) {
+          const btn = page.getByTestId(`period-btn-${period}`);
+          await btn.click();
+          await page.waitForTimeout(180);
+          assert.equal(await btn.getAttribute('aria-pressed'), 'true');
+        }
+
+        const telemetry = await stopPerfTelemetry();
+
+        // Clean up admin session
+        await page.evaluate(async (apiUrl) => {
+          await fetch(`${apiUrl}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+        }, API_URL);
+
+        assert.ok(
+          telemetry.unexpectedCls < 0.05,
+          `Expected Admin period switching CLS < 0.05, got ${telemetry.unexpectedCls}`
+        );
+        assert.equal(
+          telemetry.longTasks.length,
+          0,
+          `Expected 0 long tasks (>50ms) during Admin Recharts period switching, got ${JSON.stringify(telemetry.longTasks)}`
+        );
+        runtimeGuard.assertClean('FPS-18');
+        return `${chartCount} Recharts SVG surfaces + 4 period switches — CLS=${telemetry.unexpectedCls}, longTasks=0`;
       }
     );
 

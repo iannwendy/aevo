@@ -89,3 +89,28 @@
     6. `node apps/api/test/i18n.e2e.js` (Đa ngôn ngữ ENG/VIE)
     7. `npm run test:phase6` (Tích hợp AI & luồng nâng cao)
   - Cập nhật số liệu đo đạc thực tế vào tài liệu và tạo commit cuối cùng trước khi bàn giao.
+
+---
+
+## 4. Kết Quả Đo Kiểm Thực Tế Trên Bản Production (`next build` + `next start`)
+
+### 4.1. Số Liệu Khung Hình & Tương Tác (`FPS-01 .. FPS-18`)
+- **Kiểm toán Compositor CSS (`FPS-01..06`):** `0` lần xuất hiện `transition-all` trên toàn bộ **63 file nguồn** `apps/web`; mọi nút bấm, thẻ sản phẩm, ngăn kéo, thanh phân bố sao PDP và thanh tỷ trọng Admin đều nội suy bằng `transform` (`scaleX`, `translate3d`) / `opacity` / màu nền, kèm `touch-action: manipulation` và `transform-gpu` trên các thanh điều hướng cố định.
+- **Tương tác Danh mục & Phân trang (`FPS-07, FPS-15`):** Thời gian thực thi đồng bộ khi chuyển chế độ xem `Grid <-> List` trung bình **0.3ms** (nhanh hơn **27 lần** so với ngân sách 8.33ms của màn hình 120Hz), `CLS = 0`, `0` long task (`> 50ms`).
+- **Giỏ hàng Optimistic UI (`FPS-09`):** Cập nhật số lượng, tổng tiền và huy hiệu Header trong **49ms** ngay cả khi mạng API bị trễ giả lập `450ms`, đồng thời tự động hoàn tác chính xác khi API trả lỗi `400`.
+- **Chỉ mục 3.321 Đơn vị Hành chính Việt Nam (`FPS-10..11`):** Tiền chuẩn hóa NFD một lần duy nhất cho **34 tỉnh/thành & 3.321 xã/phường** — thực hiện 100 lượt tìm kiếm toàn quốc hết **19.73ms (~0.197ms/phím)**; lọc trực tiếp trên giao diện `/checkout` chỉ mất **4ms**, tách bạch hoàn toàn pha Đọc/Ghi DOM (0 forced synchronous reflow).
+- **Engine AI Streaming VSync (`FPS-12..13`):** Đồng bộ `requestAnimationFrame` + `React.memo(ChatMessageBubble)` ghi nhận **0 khung hình nghẽn (`> 50ms`)** xuyên suốt quá trình stream trực tiếp và hiển thị thẻ gợi ý sản phẩm.
+- **Cuộn Trang chủ, PDP, Đổi Sáng/Tối & Đa Ngôn ngữ, Admin Recharts (`FPS-14, 16, 17, 18`):** Toàn bộ đạt **`CLS = 0`**, **`0` long task (`> 50ms`)**, **`0` lỗi/cảnh báo Console**. Dung lượng First Load JS dùng chung của bản build production chỉ **87.5 kB** (chunk trang chủ `/`: **4.59 kB**, `/products`: **8.37 kB**, `/cart`: **5.27 kB**).
+
+### 4.2. Tổng Hợp 7 Bộ Kiểm Thử E2E Toàn Hệ Thống (155/155 PASS)
+
+| Bộ Kiểm Thử | Lệnh Thực Thi | Kết Quả |
+| :--- | :--- | :---: |
+| **120fps Compositor & Frame-Budget** | `npm run test:120fps` | **18 / 18 PASS** |
+| **UI Animations & Micro-Interactions** | `node apps/api/test/animations.e2e.js` | **25 / 25 PASS** |
+| **UX/UI + Chrome DevTools Gate** | `npm run test:ux-ui` | **40 / 40 PASS** |
+| **Performance, SSR Hydration & SEO** | `npm run test:perf-seo` | **10 / 10 PASS** |
+| **Dark Mode Semantic Tokens** | `node apps/api/test/darkmode.e2e.js` | **20 / 20 PASS** |
+| **Internationalization (ENG / VIE)** | `node apps/api/test/i18n.e2e.js` | **22 / 22 PASS** |
+| **Phase 6 (CI/CD, Microservices, AI, ES)** | `npm run test:phase6` | **20 / 20 PASS** |
+| **TỔNG CỘNG** | **7 Suites trên Production Build** | **155 / 155 PASS (0 FAIL)** |

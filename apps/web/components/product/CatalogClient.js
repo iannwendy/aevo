@@ -861,7 +861,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                 >
                   <button
                     type="button"
-                    onClick={() => startTransition(() => setViewMode('grid'))}
+                    onClick={() => setViewMode('grid')}
                     data-testid="view-mode-grid"
                     aria-label="Grid view"
                     className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
@@ -874,7 +874,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => startTransition(() => setViewMode('list'))}
+                    onClick={() => setViewMode('list')}
                     data-testid="view-mode-list"
                     aria-label="List view"
                     className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
