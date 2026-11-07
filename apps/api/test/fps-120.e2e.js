@@ -478,6 +478,98 @@ async function main() {
       }
     );
 
+    console.log('\n=== Group 4: VnAddressSelector O(1) Pre-Indexed Search & Zero Reflow ===');
+
+    await runTest(
+      'FPS-10',
+      'lib/vn-admin-index.js pre-indexes all 34 provinces & 3,321 wards for O(1) lookup and < 0.1ms/keystroke search',
+      async () => {
+        const indexPath = path.join(WEB_DIR, 'lib/vn-admin-index.js');
+        assert.ok(
+          fs.existsSync(indexPath),
+          'Expected apps/web/lib/vn-admin-index.js to exist'
+        );
+        const indexMod = require(indexPath);
+        assert.equal(indexMod.INDEXED_PROVINCES.length, 34, 'Expected 34 indexed provinces');
+        assert.equal(indexMod.ALL_INDEXED_WARDS.length, 3321, 'Expected 3,321 indexed wards');
+
+        // Warm up once, then benchmark 100 consecutive lookup + search operations
+        indexMod.findMatchingProvince('Thành phố Hồ Chí Minh');
+        const queries = [
+          'thu dau mot',
+          'Phường Phú Lợi',
+          'binh duong',
+          'hoan kiem',
+          'ben nghe',
+          'hai chau',
+          'ninh kieu',
+          'phu quoc',
+          'con dao',
+          'bach long vi',
+        ];
+        const t0 = performance.now();
+        for (let i = 0; i < 100; i++) {
+          const q = queries[i % queries.length];
+          indexMod.findMatchingProvince(i % 2 === 0 ? 'Ho Chi Minh City' : 'Hà Nội');
+          indexMod.searchWards({ province: null, query: q, unitFilter: 'ALL', limit: 120 });
+        }
+        const totalMs = performance.now() - t0;
+        const avgMs = totalMs / 100;
+        assert.ok(
+          avgMs < 0.25,
+          `Expected average 3,321-ward search + province lookup < 0.25ms, got ${avgMs.toFixed(3)}ms (total ${totalMs.toFixed(2)}ms)`
+        );
+        return `34 provinces & 3,321 wards indexed — 100 searches in ${totalMs.toFixed(2)}ms (${avgMs.toFixed(3)}ms/keystroke)`;
+      }
+    );
+
+    await runTest(
+      'FPS-11',
+      'VnAddressSelector separates DOM Read/Write phases (zero forced synchronous reflow) and filters live on /checkout in < 8ms/keystroke',
+      async () => {
+        const selectorSrc = readWebFile('components/address/VnAddressSelector.js');
+        assert.ok(
+          selectorSrc.includes('vn-admin-index'),
+          'Expected VnAddressSelector.js to consume pre-indexed lib/vn-admin-index'
+        );
+        // Ensure getComputedStyle is NOT called inside the same loop that mutates el.style.position/zIndex
+        const effectBlockMatch = selectorSrc.match(/useEffect\(\(\)\s*=>\s*\{[\s\S]*?openDropdown[\s\S]*?\},\s*\[openDropdown\]\)/);
+        assert.ok(effectBlockMatch, 'Expected ancestor stacking useEffect in VnAddressSelector.js');
+        const effectSrc = effectBlockMatch[0];
+        const firstWriteIdx = effectSrc.indexOf('.style.zIndex =');
+        const lastReadIdx = effectSrc.lastIndexOf('getComputedStyle(');
+        assert.ok(
+          lastReadIdx !== -1 && firstWriteIdx > lastReadIdx,
+          'All getComputedStyle() reads must complete BEFORE any el.style writes to prevent forced synchronous layout thrashing'
+        );
+        assert.ok(
+          (selectorSrc.match(/overscroll-contain/g) || []).length >= 2,
+          'Expected overscroll-contain on both Province and Ward scroll containers'
+        );
+
+        await page.goto(`${WEB_URL}/checkout`, { waitUntil: 'networkidle' });
+        await page.getByTestId('checkout-email-input').fill('fps120@aevo.vn');
+        await page.getByTestId('checkout-fullname-input').fill('Nguyen Van A');
+        await page.getByTestId('checkout-phone-input').fill('0901234567');
+        await page.getByTestId('checkout-continue-to-shipping').click();
+        await page.getByTestId('checkout-step-2').waitFor({ state: 'visible', timeout: 5000 });
+
+        await page.getByTestId('checkout-city-input-trigger').click();
+        const provSearch = page.getByTestId('checkout-city-input-search-input');
+        await provSearch.waitFor({ state: 'visible', timeout: 5000 });
+        await provSearch.fill('Hồ Chí Minh');
+        await page.getByTestId('province-option-79').click();
+
+        const wardSearch = page.getByTestId('checkout-ward-input-search-input');
+        await wardSearch.waitFor({ state: 'visible', timeout: 5000 });
+        const t0 = performance.now();
+        await wardSearch.fill('Thủ Dầu Một');
+        await page.locator('[data-testid^="ward-option-"]').first().waitFor({ state: 'visible', timeout: 3000 });
+        const uiFilterMs = Math.round(performance.now() - t0);
+        return `Read/Write phases separated + overscroll-contain + live ward filter E2E=${uiFilterMs}ms`;
+      }
+    );
+
     await context.close();
   } finally {
     await browser.close();

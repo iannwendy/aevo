@@ -10,101 +10,18 @@ import {
   Building2,
   Navigation,
 } from 'lucide-react';
-import vnAdminUnits from '../../lib/vn-admin-units.json';
+import {
+  MAJOR_CITIES,
+  normalizeSearchText,
+  findMatchingProvince,
+  findMatchingWard,
+  formatVnAddress,
+  searchProvinces,
+  searchWards,
+} from '../../lib/vn-admin-index';
 import { useI18n } from '../../lib/i18n';
 
-const MAJOR_CITY_CODES = new Set(['79', '01', '48', '31', '92', '46']);
-
-function normalizeSearchText(str) {
-  if (!str) return '';
-  return String(str)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function findMatchingProvince(cityValue) {
-  if (!cityValue) return null;
-  const norm = normalizeSearchText(cityValue);
-  if (!norm) return null;
-
-  // Exact match on full name, English full name, or short name
-  const exact = vnAdminUnits.find(
-    (p) =>
-      normalizeSearchText(p.name) === norm ||
-      normalizeSearchText(p.nameEn) === norm ||
-      normalizeSearchText(p.shortName) === norm ||
-      normalizeSearchText(p.shortNameEn) === norm
-  );
-  if (exact) return exact;
-
-  // Common aliases
-  if (norm === 'hcm' || norm === 'tp hcm' || norm === 'tphcm' || norm === 'sai gon') {
-    return vnAdminUnits.find((p) => p.code === '79') || null;
-  }
-  if (norm === 'hn' || norm === 'tp hn' || norm === 'hanoi') {
-    return vnAdminUnits.find((p) => p.code === '01') || null;
-  }
-
-  return (
-    vnAdminUnits.find(
-      (p) =>
-        normalizeSearchText(p.name).includes(norm) ||
-        normalizeSearchText(p.nameEn).includes(norm) ||
-        (norm.length >= 4 && norm.includes(normalizeSearchText(p.shortName)))
-    ) || null
-  );
-}
-
-export function findMatchingWard(province, wardValue) {
-  if (!province || !wardValue) return null;
-  const norm = normalizeSearchText(wardValue);
-  if (!norm) return null;
-
-  const wards = province.wards || [];
-  const exact = wards.find(
-    (w) =>
-      normalizeSearchText(w.name) === norm ||
-      normalizeSearchText(w.nameEn) === norm ||
-      normalizeSearchText(w.shortName) === norm ||
-      normalizeSearchText(w.shortNameEn) === norm
-  );
-  if (exact) return exact;
-
-  // Only allow substring match if query is at least 3 chars and matches a whole word or prefix
-  if (norm.length < 3) return null;
-  return (
-    wards.find(
-      (w) =>
-        normalizeSearchText(w.name).includes(norm) ||
-        normalizeSearchText(w.nameEn).includes(norm)
-    ) || null
-  );
-}
-
-/**
- * Formats an address object cleanly according to Vietnam's 2-tier administrative model
- * (Street Address, Ward/Commune/Special Zone, Province/City), ignoring abolished district
- * or invalid legacy placeholder strings.
- */
-export function formatVnAddress(addr, separator = ', ') {
-  if (!addr) return '';
-  const street = String(addr.address || '').trim();
-  const matchedProvince = findMatchingProvince(addr.city);
-  const matchedWard = findMatchingWard(matchedProvince, addr.ward);
-
-  const validWard = matchedWard ? matchedWard.name : '';
-  const validCity = matchedProvince
-    ? matchedProvince.name
-    : String(addr.city || '').trim();
-
-  return [street, validWard, validCity].filter(Boolean).join(separator);
-}
+export { findMatchingProvince, findMatchingWard, formatVnAddress };
 
 /**
  * Reusable Vietnam New Administrative Units (2-Tier: 34 Provinces/Cities & 3,321 Wards/Communes/Special Zones)
@@ -159,10 +76,13 @@ export default function VnAddressSelector({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [city, ward, selectedProvince, selectedWard]);
 
-  // Elevate ancestor stacking contexts while dropdown is open so sibling cards with animations/transforms never overlap
+  // Elevate ancestor stacking contexts while dropdown is open so sibling cards with animations/transforms never overlap.
+  // Phase 1 (DOM Reads) and Phase 2 (DOM Writes) are strictly separated to eliminate forced synchronous layout thrashing.
   useEffect(() => {
     if (!openDropdown || !containerRef.current) return;
     const modifiedAncestors = [];
+
+    // Phase 1: Read computed styles up the ancestor tree without mutating DOM
     let el = containerRef.current.parentElement;
     while (el && el !== document.body) {
       const style = window.getComputedStyle(el);
@@ -174,15 +94,20 @@ export default function VnAddressSelector({
       ) {
         modifiedAncestors.push({
           el,
+          makeRelative: style.position === 'static',
           prevPosition: el.style.position,
           prevZIndex: el.style.zIndex,
         });
-        if (style.position === 'static') {
-          el.style.position = 'relative';
-        }
-        el.style.zIndex = '50';
       }
       el = el.parentElement;
+    }
+
+    // Phase 2: Batch all style mutations in a single write pass
+    for (const item of modifiedAncestors) {
+      if (item.makeRelative) {
+        item.el.style.position = 'relative';
+      }
+      item.el.style.zIndex = '50';
     }
 
     return () => {
@@ -230,82 +155,39 @@ export default function VnAddressSelector({
     }
   }, [openDropdown]);
 
-  // Filtered provinces
+  // Filtered provinces (O(1)/sub-0.1ms pre-indexed search)
   const activeProvinceSearch = normalizeSearchText(
     provinceQuery || committedProvinceQuery
   );
 
-  const filteredProvinces = useMemo(() => {
-    if (!activeProvinceSearch) return vnAdminUnits;
-    return vnAdminUnits.filter((p) => {
-      const hay = normalizeSearchText(
-        `${p.name} ${p.nameEn} ${p.shortName} ${p.shortNameEn} ${p.code}`
-      );
-      if (
-        (activeProvinceSearch === 'hcm' ||
-          activeProvinceSearch === 'tphcm' ||
-          activeProvinceSearch === 'sai gon') &&
-        p.code === '79'
-      ) {
-        return true;
-      }
-      if (activeProvinceSearch === 'hn' && p.code === '01') {
-        return true;
-      }
-      return hay.includes(activeProvinceSearch);
-    });
-  }, [activeProvinceSearch]);
-
-  // Available wards (either for selected province, or nationwide if no province selected)
-  const availableWards = useMemo(() => {
-    if (selectedProvince) {
-      return (selectedProvince.wards || []).map((w) => ({
-        ...w,
-        provinceName: selectedProvince.name,
-        provinceNameEn: selectedProvince.nameEn,
-      }));
-    }
-    const all = [];
-    for (const p of vnAdminUnits) {
-      for (const w of p.wards || []) {
-        all.push({
-          ...w,
-          provinceName: p.name,
-          provinceNameEn: p.nameEn,
-        });
-      }
-    }
-    return all;
-  }, [selectedProvince]);
+  const filteredProvinces = useMemo(
+    () => searchProvinces(activeProvinceSearch),
+    [activeProvinceSearch]
+  );
 
   const activeWardSearch = normalizeSearchText(wardQuery || committedWardQuery);
 
-  const filteredWards = useMemo(() => {
-    let list = availableWards;
-    if (wardUnitFilter !== 'ALL') {
-      list = list.filter((w) => w.unit === wardUnitFilter);
-    }
-    if (!activeWardSearch) {
-      return selectedProvince ? list : list.slice(0, 100);
-    }
-    const matches = list.filter((w) => {
-      const hay = normalizeSearchText(
-        `${w.name} ${w.nameEn} ${w.shortName} ${w.shortNameEn} ${w.provinceName || ''}`
-      );
-      return hay.includes(activeWardSearch);
-    });
-    return selectedProvince ? matches : matches.slice(0, 120);
-  }, [availableWards, wardUnitFilter, activeWardSearch, selectedProvince]);
+  const filteredWards = useMemo(
+    () =>
+      searchWards({
+        province: selectedProvince,
+        query: activeWardSearch,
+        unitFilter: wardUnitFilter,
+        limit: 120,
+      }),
+    [selectedProvince, wardUnitFilter, activeWardSearch]
+  );
 
-  const unitCounts = useMemo(() => {
-    const wards = selectedProvince?.wards || [];
-    return {
-      all: wards.length,
-      phuong: wards.filter((w) => w.unit === 'Phường').length,
-      xa: wards.filter((w) => w.unit === 'Xã').length,
-      dacKhu: wards.filter((w) => w.unit === 'Đặc khu').length,
-    };
-  }, [selectedProvince]);
+  const unitCounts = useMemo(
+    () =>
+      selectedProvince?._unitCounts || {
+        all: selectedProvince?.wards?.length || 0,
+        phuong: 0,
+        xa: 0,
+        dacKhu: 0,
+      },
+    [selectedProvince]
+  );
 
   const handleSelectProvince = (province) => {
     const isSameProvince = selectedProvince?.code === province.code;
@@ -519,9 +401,7 @@ export default function VnAddressSelector({
                 {/* Quick select chips for the 6 centrally-run cities when not searching */}
                 {!activeProvinceSearch && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {vnAdminUnits
-                      .filter((p) => MAJOR_CITY_CODES.has(p.code))
-                      .map((p) => {
+                    {MAJOR_CITIES.map((p) => {
                         const active = selectedProvince?.code === p.code;
                         return (
                           <button
@@ -543,7 +423,7 @@ export default function VnAddressSelector({
               </div>
 
               {/* Scrollable List of 34 Provinces */}
-              <div className="max-h-64 overflow-y-auto divide-y divide-border/50 bg-surface">
+              <div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface">
                 {filteredProvinces.length === 0 ? (
                   <div className="p-6 text-center text-small text-secondary">
                     {t('vnAddress.noResults')}
@@ -725,7 +605,7 @@ export default function VnAddressSelector({
               </div>
 
               {/* Scrollable List of Wards / Communes / Special Zones */}
-              <div className="max-h-64 overflow-y-auto divide-y divide-border/50 bg-surface">
+              <div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface">
                 {filteredWards.length === 0 ? (
                   <div className="p-6 text-center text-small text-secondary">
                     {t('vnAddress.noResults')}
