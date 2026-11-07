@@ -570,6 +570,104 @@ async function main() {
       }
     );
 
+    console.log('\n=== Group 5: AiAssistantWidget 120Hz requestAnimationFrame Engine & Memoized Bubbles ===');
+
+    await runTest(
+      'FPS-12',
+      'AiAssistantWidget replaces setInterval word streaming with VSync-aligned requestAnimationFrame and memoizes ChatMessageBubble',
+      async () => {
+        const aiSrc = readWebFile('components/ai/AiAssistantWidget.js');
+        assert.ok(
+          aiSrc.includes('requestAnimationFrame') && aiSrc.includes('cancelAnimationFrame'),
+          'Expected AiAssistantWidget.js to drive word-by-word streaming via requestAnimationFrame / cancelAnimationFrame'
+        );
+        assert.ok(
+          aiSrc.includes('memo('),
+          'Expected AiAssistantWidget.js to memoize ChatMessageBubble with React.memo'
+        );
+        // Verify streamRafRef replaces streamTimerRef setInterval
+        assert.equal(
+          aiSrc.includes('clearInterval(streamTimerRef'),
+          false,
+          'Word streaming engine must not use setInterval / clearInterval(streamTimerRef)'
+        );
+        assert.ok(
+          aiSrc.includes('overscroll-contain'),
+          'Expected overscroll-contain on AI chat messages scroll feed'
+        );
+        return 'requestAnimationFrame + cancelAnimationFrame + memo(ChatMessageBubble) + overscroll-contain verified';
+      }
+    );
+
+    await runTest(
+      'FPS-13',
+      'Live AI Advisor streaming maintains smooth VSync frame cadence (0 blocking >50ms frames) and renders rich markdown + recommendations',
+      async () => {
+        await page.goto(`${WEB_URL}/`, { waitUntil: 'networkidle' });
+        const trigger = page.getByTestId('ai-chatbot-trigger');
+        await trigger.waitFor({ state: 'visible', timeout: 8000 });
+        await trigger.click();
+
+        const panel = page.getByTestId('ai-chatbot-panel');
+        await panel.waitFor({ state: 'visible', timeout: 5000 });
+
+        // Start rAF frame-delta sampler before triggering streaming response
+        await page.evaluate(() => {
+          window.__aevoAiFrames = [];
+          window.__aevoAiSampling = true;
+          let prev = performance.now();
+          function sample(now) {
+            window.__aevoAiFrames.push(now - prev);
+            prev = now;
+            if (window.__aevoAiSampling) {
+              requestAnimationFrame(sample);
+            }
+          }
+          requestAnimationFrame(sample);
+        });
+
+        await page.getByTestId('ai-chatbot-input').fill('Compare MacBook Pro M5 vs MacBook Air M5');
+        await page.getByTestId('ai-chatbot-send').click();
+
+        const botMsg = page.getByTestId('ai-chat-bot-msg').first();
+        await botMsg.waitFor({ state: 'visible', timeout: 10000 });
+
+        // Sample frames for ~450ms of active token streaming
+        await page.waitForTimeout(450);
+
+        const streamTelemetry = await page.evaluate(() => {
+          window.__aevoAiSampling = false;
+          const deltas = (window.__aevoAiFrames || []).slice(1);
+          const sorted = [...deltas].sort((a, b) => a - b);
+          const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
+          const blockingFrames = deltas.filter((d) => d > 50).length;
+          return {
+            sampleCount: deltas.length,
+            p95Ms: Number(p95.toFixed(2)),
+            blockingFrames,
+          };
+        });
+
+        // Click Skip if still streaming so recommendations appear immediately, or wait for completion
+        const skipBtn = botMsg.locator('button', { hasText: /Skip|Hiện hết/ });
+        if ((await skipBtn.count()) > 0 && (await skipBtn.isVisible())) {
+          await skipBtn.click();
+        }
+        await page.getByTestId('ai-chat-recommendations').first().waitFor({ state: 'visible', timeout: 8000 });
+
+        assert.ok(
+          streamTelemetry.sampleCount >= 10,
+          `Expected >= 10 rAF samples during AI streaming, got ${streamTelemetry.sampleCount}`
+        );
+        assert.equal(
+          streamTelemetry.blockingFrames,
+          0,
+          `Expected 0 main-thread blocking frames (>50ms) during AI streaming, got ${streamTelemetry.blockingFrames}`
+        );
+        return `Sampled ${streamTelemetry.sampleCount} frames during live AI stream — p95=${streamTelemetry.p95Ms}ms, blocking(>50ms)=0`;
+      }
+    );
+
     await context.close();
   } finally {
     await browser.close();

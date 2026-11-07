@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -284,6 +284,181 @@ function renderRichMarkdown(markdownText = '', isStreaming = false) {
   return <div className="space-y-2">{blocks}</div>;
 }
 
+const ChatMessageBubble = memo(function ChatMessageBubble({
+  msg,
+  isStreaming,
+  displayedText,
+  locale,
+  t,
+  isCopied,
+  addedMap,
+  onStopStream,
+  onCopy,
+  onSendQuery,
+  onQuickAdd,
+}) {
+  return (
+    <div
+      data-testid={msg.role === 'user' ? 'ai-chat-user-msg' : 'ai-chat-bot-msg'}
+      className={`space-y-2 ${msg.role === 'user' ? 'flex justify-end' : ''}`}
+    >
+      {msg.role === 'user' ? (
+        <div className="inline-block max-w-[85%] px-3.5 py-2.5 rounded-2xl bg-primary text-primary-foreground text-[12.5px] leading-relaxed">
+          {msg.text}
+        </div>
+      ) : (
+        <div className="p-3.5 rounded-xl bg-canvas border border-border space-y-2">
+          {/* Bot Message Top Bar: Action Badge + Stop/Copy Button */}
+          <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/60">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-secondary">
+              <Sparkles size={10} className={isStreaming ? 'animate-spin' : ''} />
+              {msg.actionBadge || (locale === 'vi' ? 'AEVO Intelligence' : 'AEVO Advisor')}
+            </span>
+
+            {isStreaming ? (
+              <button
+                type="button"
+                onClick={onStopStream}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface border border-border text-[10px] font-medium text-ink hover:opacity-80 transition-opacity"
+              >
+                <Square size={8} className="fill-current" />
+                <span>{locale === 'vi' ? 'Hiện hết' : 'Skip'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onCopy(msg.id, msg.text)}
+                title={locale === 'vi' ? 'Sao chép câu trả lời' : 'Copy response'}
+                aria-label={locale === 'vi' ? 'Sao chép câu trả lời' : 'Copy response'}
+                className="inline-flex items-center gap-1 text-[10px] text-secondary hover:text-ink transition-colors"
+              >
+                {isCopied ? (
+                  <>
+                    <Check size={11} />
+                    <span>{locale === 'vi' ? 'Đã chép' : 'Copied'}</span>
+                  </>
+                ) : (
+                  <Copy size={11} />
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Rich Markdown Content (streamed word-by-word) */}
+          {renderRichMarkdown(displayedText, isStreaming)}
+        </div>
+      )}
+
+      {/* Product Recommendations Cards — Revealed AFTER text finishes streaming so it never pushes the streaming text out of view */}
+      {!isStreaming && Array.isArray(msg.recommendations) && msg.recommendations.length > 0 && (
+        <div data-testid="ai-chat-recommendations" className="space-y-2 pt-1 animate-fade-in">
+          <div className="flex items-center justify-between px-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-secondary">
+              {t('ai.recommendedProducts')} ({msg.recommendations.length})
+            </div>
+            {msg.recommendations.length >= 2 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSendQuery(
+                    locale === 'vi'
+                      ? `So sánh ${msg.recommendations[0].name} và ${msg.recommendations[1].name}`
+                      : `Compare ${msg.recommendations[0].name} vs ${msg.recommendations[1].name}`
+                  )
+                }
+                className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink hover:underline"
+              >
+                <Scale size={11} />
+                <span>{locale === 'vi' ? 'So sánh 2 mẫu đầu' : 'Compare top 2'}</span>
+              </button>
+            )}
+          </div>
+
+          {msg.recommendations.map((rec) => {
+            const addStatus = addedMap[rec.id];
+            return (
+              <Link
+                key={rec.id}
+                href={`/products/${rec.slug}`}
+                data-testid="ai-recommended-product-card"
+                className="flex items-center gap-3 p-2.5 rounded-xl bg-surface border border-border hover:border-ink/40 transition-colors group"
+              >
+                <img
+                  src={rec.image || FALLBACK_PRODUCT_IMAGE}
+                  alt={rec.name}
+                  onError={handleImageError}
+                  className="w-12 h-12 rounded-lg object-contain bg-canvas p-1 shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono uppercase text-secondary">
+                      {rec.brand}
+                    </span>
+                    {rec.averageRating > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-secondary">
+                        · <Star size={9} className="fill-current" /> {rec.averageRating}
+                      </span>
+                    )}
+                    {rec.discountPercent > 0 && (
+                      <span className="px-1.5 py-0.2 rounded bg-canvas border border-border text-[9.5px] font-mono text-ink">
+                        -{rec.discountPercent}%
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-caption font-medium text-ink truncate group-hover:underline">
+                    {rec.name}
+                  </div>
+
+                  {rec.matchedVariantName && (
+                    <div className="text-[10.5px] text-secondary truncate">
+                      {rec.matchedVariantName}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <span className="text-[11.5px] font-mono font-semibold text-ink">
+                      {formatPrice(rec.price)}
+                    </span>
+                    {rec.comparePrice > rec.price && (
+                      <span className="text-[10px] font-mono text-secondary line-through">
+                        {formatPrice(rec.comparePrice)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  {rec.defaultVariantId && (
+                    <button
+                      type="button"
+                      onClick={(e) => onQuickAdd(e, rec)}
+                      className="px-2 py-1 rounded-lg bg-canvas border border-border hover:bg-primary hover:text-primary-foreground text-[10.5px] font-medium text-ink inline-flex items-center gap-1 transition-colors"
+                    >
+                      {addStatus === 'done' ? (
+                        <>
+                          <Check size={11} />
+                          <span>{locale === 'vi' ? 'Đã thêm' : 'Added'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingBag size={11} />
+                          <span>{locale === 'vi' ? '+ Giỏ' : '+ Add'}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <ArrowUpRight size={13} className="text-secondary group-hover:text-ink" />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
+
 export default function AiAssistantWidget() {
   const pathname = usePathname() || '/';
   const { locale, t } = useI18n();
@@ -298,7 +473,7 @@ export default function AiAssistantWidget() {
   const [copiedId, setCopiedId] = useState(null);
   const [addedMap, setAddedMap] = useState({});
   const feedRef = useRef(null);
-  const streamTimerRef = useRef(null);
+  const streamRafRef = useRef(null);
   const isAutoScrollPinnedRef = useRef(true);
 
   // Restore session conversation on mount
@@ -316,11 +491,11 @@ export default function AiAssistantWidget() {
     }
   }, []);
 
-  // Cleanup any running stream timer on unmount
+  // Cleanup any running requestAnimationFrame stream on unmount
   useEffect(() => {
     return () => {
-      if (streamTimerRef.current) {
-        clearInterval(streamTimerRef.current);
+      if (streamRafRef.current) {
+        cancelAnimationFrame(streamRafRef.current);
       }
     };
   }, []);
@@ -337,7 +512,7 @@ export default function AiAssistantWidget() {
     return () => clearInterval(interval);
   }, [loading]);
 
-  // Word-by-word streaming engine (respects user scroll position!)
+  // 120Hz VSync-aligned word-by-word streaming engine (respects user scroll position!)
   useEffect(() => {
     if (!streamingState) return;
 
@@ -346,35 +521,43 @@ export default function AiAssistantWidget() {
     const tokens = String(fullText || '').match(/\S+\s*/g) || [fullText];
     let currentIdx = 0;
     const wordsPerTick = tokens.length > 100 ? 3 : 2;
+    let lastEmitTime = 0;
 
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
+    if (streamRafRef.current) {
+      cancelAnimationFrame(streamRafRef.current);
     }
 
-    streamTimerRef.current = setInterval(() => {
-      currentIdx = Math.min(tokens.length, currentIdx + wordsPerTick);
-      const nextSlice = tokens.slice(0, currentIdx).join('');
+    const stepFrame = (timestamp) => {
+      if (!lastEmitTime || timestamp - lastEmitTime >= 24) {
+        lastEmitTime = timestamp;
+        currentIdx = Math.min(tokens.length, currentIdx + wordsPerTick);
+        const nextSlice = tokens.slice(0, currentIdx).join('');
 
-      setStreamingState((prev) =>
-        prev && prev.id === id ? { ...prev, visibleText: nextSlice } : prev
-      );
+        setStreamingState((prev) =>
+          prev && prev.id === id ? { ...prev, visibleText: nextSlice } : prev
+        );
 
-      // Only follow the stream if the user hasn't scrolled up to read earlier lines
-      if (feedRef.current && isAutoScrollPinnedRef.current) {
-        feedRef.current.scrollTop = feedRef.current.scrollHeight;
+        // Only follow the stream if the user hasn't scrolled up to read earlier lines
+        if (feedRef.current && isAutoScrollPinnedRef.current) {
+          feedRef.current.scrollTop = feedRef.current.scrollHeight;
+        }
+
+        if (currentIdx >= tokens.length) {
+          streamRafRef.current = null;
+          setStreamingState(null);
+          return;
+        }
       }
 
-      if (currentIdx >= tokens.length) {
-        clearInterval(streamTimerRef.current);
-        streamTimerRef.current = null;
-        setStreamingState(null);
-      }
-    }, 24);
+      streamRafRef.current = requestAnimationFrame(stepFrame);
+    };
+
+    streamRafRef.current = requestAnimationFrame(stepFrame);
 
     return () => {
-      if (streamTimerRef.current) {
-        clearInterval(streamTimerRef.current);
-        streamTimerRef.current = null;
+      if (streamRafRef.current) {
+        cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
       }
     };
   }, [streamingState?.id]);
@@ -502,13 +685,13 @@ export default function AiAssistantWidget() {
           },
         ];
 
-  const stopStreamingImmediately = () => {
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
-      streamTimerRef.current = null;
+  const stopStreamingImmediately = useCallback(() => {
+    if (streamRafRef.current) {
+      cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
     }
     setStreamingState(null);
-  };
+  }, []);
 
   const handleResetChat = () => {
     stopStreamingImmediately();
@@ -522,7 +705,7 @@ export default function AiAssistantWidget() {
     }
   };
 
-  const handleCopyMessage = async (msgId, rawText) => {
+  const handleCopyMessage = useCallback(async (msgId, rawText) => {
     try {
       await navigator.clipboard.writeText(rawText);
       setCopiedId(msgId);
@@ -530,15 +713,18 @@ export default function AiAssistantWidget() {
     } catch {
       // ignore clipboard errors
     }
-  };
+  }, []);
 
-  const handleQuickAddToCart = async (e, rec) => {
+  const handleQuickAddToCart = useCallback(async (e, rec) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!rec.defaultVariantId || addedMap[rec.id]) return;
+    if (!rec.defaultVariantId) return;
 
     try {
-      setAddedMap((prev) => ({ ...prev, [rec.id]: 'loading' }));
+      setAddedMap((prev) => {
+        if (prev[rec.id]) return prev;
+        return { ...prev, [rec.id]: 'loading' };
+      });
       await cartApi.addItem({ variantId: rec.defaultVariantId, quantity: 1 });
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('aevo:cart-updated'));
@@ -550,7 +736,7 @@ export default function AiAssistantWidget() {
     } catch {
       setAddedMap((prev) => ({ ...prev, [rec.id]: null }));
     }
-  };
+  }, []);
 
   const sendQuery = async (rawText) => {
     const text = String(rawText ?? input ?? '').trim();
@@ -773,7 +959,7 @@ export default function AiAssistantWidget() {
               handleFeedScroll();
             }}
             data-testid="ai-chatbot-messages"
-            className={`flex-1 overflow-y-auto p-4 space-y-3.5 ${
+            className={`flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5 ${
               expanded ? 'max-h-[480px]' : 'max-h-[380px]'
             }`}
           >
@@ -810,180 +996,20 @@ export default function AiAssistantWidget() {
               const displayedText = isThisMsgStreaming ? streamingState.visibleText : msg.text;
 
               return (
-                <div
+                <ChatMessageBubble
                   key={msg.id}
-                  data-testid={msg.role === 'user' ? 'ai-chat-user-msg' : 'ai-chat-bot-msg'}
-                  className={`space-y-2 ${msg.role === 'user' ? 'flex justify-end' : ''}`}
-                >
-                  {msg.role === 'user' ? (
-                    <div className="inline-block max-w-[85%] px-3.5 py-2.5 rounded-2xl bg-primary text-primary-foreground text-[12.5px] leading-relaxed">
-                      {msg.text}
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-canvas border border-border space-y-2">
-                      {/* Bot Message Top Bar: Action Badge + Stop/Copy Button */}
-                      <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/60">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-secondary">
-                          <Sparkles
-                            size={10}
-                            className={isThisMsgStreaming ? 'animate-spin' : ''}
-                          />
-                          {msg.actionBadge ||
-                            (locale === 'vi' ? 'AEVO Intelligence' : 'AEVO Advisor')}
-                        </span>
-
-                        {isThisMsgStreaming ? (
-                          <button
-                            type="button"
-                            onClick={stopStreamingImmediately}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface border border-border text-[10px] font-medium text-ink hover:opacity-80 transition-opacity"
-                          >
-                            <Square size={8} className="fill-current" />
-                            <span>{locale === 'vi' ? 'Hiện hết' : 'Skip'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyMessage(msg.id, msg.text)}
-                            title={locale === 'vi' ? 'Sao chép câu trả lời' : 'Copy response'}
-                            aria-label={locale === 'vi' ? 'Sao chép câu trả lời' : 'Copy response'}
-                            className="inline-flex items-center gap-1 text-[10px] text-secondary hover:text-ink transition-colors"
-                          >
-                            {copiedId === msg.id ? (
-                              <>
-                                <Check size={11} />
-                                <span>{locale === 'vi' ? 'Đã chép' : 'Copied'}</span>
-                              </>
-                            ) : (
-                              <Copy size={11} />
-                            )}
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Rich Markdown Content (streamed word-by-word) */}
-                      {renderRichMarkdown(displayedText, isThisMsgStreaming)}
-                    </div>
-                  )}
-
-                  {/* Product Recommendations Cards — Revealed AFTER text finishes streaming so it never pushes the streaming text out of view */}
-                  {!isThisMsgStreaming &&
-                    Array.isArray(msg.recommendations) &&
-                    msg.recommendations.length > 0 && (
-                      <div
-                        data-testid="ai-chat-recommendations"
-                        className="space-y-2 pt-1 animate-fade-in"
-                      >
-                        <div className="flex items-center justify-between px-1">
-                          <div className="text-[10px] font-mono uppercase tracking-wider text-secondary">
-                            {t('ai.recommendedProducts')} ({msg.recommendations.length})
-                          </div>
-                          {msg.recommendations.length >= 2 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                sendQuery(
-                                  locale === 'vi'
-                                    ? `So sánh ${msg.recommendations[0].name} và ${msg.recommendations[1].name}`
-                                    : `Compare ${msg.recommendations[0].name} vs ${msg.recommendations[1].name}`
-                                )
-                              }
-                              className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink hover:underline"
-                            >
-                              <Scale size={11} />
-                              <span>
-                                {locale === 'vi' ? 'So sánh 2 mẫu đầu' : 'Compare top 2'}
-                              </span>
-                            </button>
-                          )}
-                        </div>
-
-                        {msg.recommendations.map((rec) => {
-                          const addStatus = addedMap[rec.id];
-                          return (
-                            <Link
-                              key={rec.id}
-                              href={`/products/${rec.slug}`}
-                              data-testid="ai-recommended-product-card"
-                              className="flex items-center gap-3 p-2.5 rounded-xl bg-surface border border-border hover:border-ink/40 transition-colors group"
-                            >
-                              <img
-                                src={rec.image || FALLBACK_PRODUCT_IMAGE}
-                                alt={rec.name}
-                                onError={handleImageError}
-                                className="w-12 h-12 rounded-lg object-contain bg-canvas p-1 shrink-0"
-                              />
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[10px] font-mono uppercase text-secondary">
-                                    {rec.brand}
-                                  </span>
-                                  {rec.averageRating > 0 && (
-                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-secondary">
-                                      · <Star size={9} className="fill-current" />{' '}
-                                      {rec.averageRating}
-                                    </span>
-                                  )}
-                                  {rec.discountPercent > 0 && (
-                                    <span className="px-1.5 py-0.2 rounded bg-canvas border border-border text-[9.5px] font-mono text-ink">
-                                      -{rec.discountPercent}%
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="text-caption font-medium text-ink truncate group-hover:underline">
-                                  {rec.name}
-                                </div>
-
-                                {rec.matchedVariantName && (
-                                  <div className="text-[10.5px] text-secondary truncate">
-                                    {rec.matchedVariantName}
-                                  </div>
-                                )}
-
-                                <div className="flex items-center gap-2 pt-0.5">
-                                  <span className="text-[11.5px] font-mono font-semibold text-ink">
-                                    {formatPrice(rec.price)}
-                                  </span>
-                                  {rec.comparePrice > rec.price && (
-                                    <span className="text-[10px] font-mono text-secondary line-through">
-                                      {formatPrice(rec.comparePrice)}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                                {rec.defaultVariantId && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleQuickAddToCart(e, rec)}
-                                    className="px-2 py-1 rounded-lg bg-canvas border border-border hover:bg-primary hover:text-primary-foreground text-[10.5px] font-medium text-ink inline-flex items-center gap-1 transition-colors"
-                                  >
-                                    {addStatus === 'done' ? (
-                                      <>
-                                        <Check size={11} />
-                                        <span>{locale === 'vi' ? 'Đã thêm' : 'Added'}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <ShoppingBag size={11} />
-                                        <span>{locale === 'vi' ? '+ Giỏ' : '+ Add'}</span>
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-                                <ArrowUpRight
-                                  size={13}
-                                  className="text-secondary group-hover:text-ink"
-                                />
-                              </div>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    )}
-                </div>
+                  msg={msg}
+                  isStreaming={isThisMsgStreaming}
+                  displayedText={displayedText}
+                  locale={locale}
+                  t={t}
+                  isCopied={copiedId === msg.id}
+                  addedMap={addedMap}
+                  onStopStream={stopStreamingImmediately}
+                  onCopy={handleCopyMessage}
+                  onSendQuery={sendQuery}
+                  onQuickAdd={handleQuickAddToCart}
+                />
               );
             })}
 
