@@ -618,8 +618,8 @@ async function main() {
     const ascRes = await fetch(`${CLIENT}/products?sort=price_asc`);
     assert.equal(ascRes.status, 200);
     const ascHtml = await ascRes.text();
-    // Lowest price product in seed is Lamicall Desktop Stand (890,000 VND)
-    const posLamicall = ascHtml.indexOf('Lamicall Desktop Stand');
+    // Lowest price product in seed is Lamicall Aluminum Laptop Stand (890,000 VND)
+    const posLamicall = ascHtml.indexOf('Lamicall Aluminum Laptop Stand');
     const posBookArc = ascHtml.indexOf('TwelveSouth BookArc Flex Vertical Stand');
     assert.ok(posLamicall !== -1 && posBookArc !== -1, 'expected lowest priced products on page 1 of price_asc');
     assert.ok(posLamicall < posBookArc, 'Lamicall (890k) should appear before TwelveSouth BookArc (1.49M) in price_asc');
