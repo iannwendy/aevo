@@ -16,6 +16,8 @@ import {
   Radio,
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  X,
 } from 'lucide-react';
 import { API_URL, productsApi, cartApi, reviewsApi } from '../../lib/api';
 import { fetchProfile } from '../../lib/auth-client';
@@ -108,6 +110,7 @@ export default function ProductDetailClient({
 
   // Gallery state
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Variant & quantity state
   const [selectedVariantId, setSelectedVariantId] = useState(
@@ -303,14 +306,20 @@ export default function ProductDetailClient({
     setActiveImageIndex((prev) => (prev + 1) % images.length);
   }, [images.length]);
 
-  // Keyboard Left/Right arrow navigation
+  // Keyboard Left/Right arrow navigation & Lightbox Escape
   useEffect(() => {
-    if (images.length <= 1) return;
+    if (images.length <= 1 && !lightboxOpen) return;
     const onKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
         return;
       }
+      if (e.key === 'Escape' && lightboxOpen) {
+        e.preventDefault();
+        setLightboxOpen(false);
+        return;
+      }
+      if (images.length <= 1) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handlePrevImage();
@@ -321,7 +330,7 @@ export default function ProductDetailClient({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [images.length, handlePrevImage, handleNextImage]);
+  }, [images.length, lightboxOpen, handlePrevImage, handleNextImage]);
 
   const handleTouchStart = (e) => {
     const touch = e.touches?.[0];
@@ -443,8 +452,26 @@ export default function ProductDetailClient({
     return (
       <div className="pt-[72px] container-main py-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-          <div className="lg:col-span-7 h-[480px] rounded-2xl bg-surface border border-border animate-pulse" />
-          <div className="lg:col-span-5 h-[480px] rounded-2xl bg-surface border border-border animate-pulse" />
+          <div className="lg:col-span-7 space-y-4">
+            <div className="aspect-[4/3] rounded-2xl border border-border aevo-skeleton-shimmer" />
+            <div className="grid grid-cols-4 gap-3">
+              {[0, 1, 2, 3].map((n) => (
+                <div key={n} className="aspect-[4/3] rounded-xl border border-border aevo-skeleton-shimmer" />
+              ))}
+            </div>
+          </div>
+          <div className="lg:col-span-5 space-y-5 rounded-2xl bg-surface border border-border p-6">
+            <div className="h-4 w-32 rounded-md aevo-skeleton-shimmer" />
+            <div className="h-9 w-4/5 rounded-lg aevo-skeleton-shimmer" />
+            <div className="h-8 w-40 rounded-lg aevo-skeleton-shimmer" />
+            <div className="space-y-2.5 pt-2">
+              <div className="h-4 w-full rounded-md aevo-skeleton-shimmer" />
+              <div className="h-4 w-11/12 rounded-md aevo-skeleton-shimmer" />
+              <div className="h-4 w-3/4 rounded-md aevo-skeleton-shimmer" />
+            </div>
+            <div className="h-20 w-full rounded-xl aevo-skeleton-shimmer" />
+            <div className="h-12 w-full rounded-xl aevo-skeleton-shimmer" />
+          </div>
         </div>
       </div>
     );
@@ -525,10 +552,22 @@ export default function ProductDetailClient({
                 loading="eager"
                 decoding="async"
                 onError={handleImageError}
+                onClick={() => setLightboxOpen(true)}
                 draggable={false}
                 data-testid="product-gallery-main-image"
-                className="w-full h-full object-contain animate-fade-in transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                className="w-full h-full object-contain cursor-zoom-in animate-fade-in transition-transform duration-500 ease-out group-hover:scale-[1.03]"
               />
+
+              {/* Studio Lightbox Trigger */}
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                data-testid="product-lightbox-trigger"
+                aria-label="Inspect full-screen image"
+                className="absolute top-3.5 right-3.5 z-10 w-9 h-9 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-xs hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-200 flex items-center justify-center"
+              >
+                <Maximize2 size={15} />
+              </button>
 
               {/* Left / Right Image Navigation Arrows */}
               {images.length > 1 && (
@@ -657,15 +696,17 @@ export default function ProductDetailClient({
               {/* Dynamic Variant Price */}
               <div className="mt-6 pb-6 border-b border-border flex items-baseline gap-3">
                 <span
+                  key={`price-${selectedVariant?.id || 'base'}`}
                   data-testid="product-price"
-                  className="text-3xl font-display font-medium text-ink"
+                  className="inline-block text-3xl font-display font-medium text-ink animate-value-swap"
                 >
                   {formatPrice(currentPrice)}
                 </span>
                 {currentComparePrice && currentComparePrice > currentPrice && (
                   <span
+                    key={`cmp-${selectedVariant?.id || 'base'}`}
                     data-testid="product-compare-price"
-                    className="text-lg text-secondary line-through"
+                    className="inline-block text-lg text-secondary line-through animate-value-swap"
                   >
                     {formatPrice(currentComparePrice)}
                   </span>
@@ -693,8 +734,9 @@ export default function ProductDetailClient({
                     {t('productDetail.selectConfig', { count: variants.length })}
                   </span>
                   <span
+                    key={`stock-${selectedVariant?.id || 'base'}`}
                     data-testid="product-stock"
-                    className={`text-caption font-mono uppercase tracking-wider ${
+                    className={`inline-block text-caption font-mono uppercase tracking-wider animate-value-swap ${
                       currentStock > 0 ? 'text-sage font-medium' : 'text-danger font-medium'
                     }`}
                   >
@@ -1309,6 +1351,73 @@ export default function ProductDetailClient({
           </div>
         </section>
       </div>
+
+      {/* Studio Lightbox Modal */}
+      {lightboxOpen && (
+        <div
+          data-testid="product-lightbox-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={product.name}
+          onClick={() => setLightboxOpen(false)}
+          className="fixed inset-0 z-50 bg-canvas/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-8 animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-4xl rounded-2xl bg-surface border border-border shadow-xl p-4 sm:p-8 animate-scale-in"
+          >
+            <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b border-border">
+              <div className="min-w-0">
+                <p className="text-caption font-mono uppercase tracking-wider text-secondary">
+                  {product.brand} · {activeImageIndex + 1} / {Math.max(1, images.length)}
+                </p>
+                <h3 className="text-base font-display font-medium text-ink truncate">
+                  {product.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                data-testid="product-lightbox-close"
+                aria-label="Close image preview"
+                className="w-9 h-9 rounded-full bg-canvas border border-border text-ink hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="relative aspect-[4/3] rounded-xl bg-white p-4 sm:p-8 border border-border flex items-center justify-center overflow-hidden">
+              <img
+                key={`lb-${activeImageIndex}`}
+                src={activeImage?.url || FALLBACK_PRODUCT_IMAGE}
+                alt={`${product.name} enlarged view ${activeImageIndex + 1}`}
+                onError={handleImageError}
+                className="max-h-[65vh] w-full h-full object-contain animate-fade-in"
+              />
+              {images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePrevImage}
+                    aria-label="Previous preview image"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextImage}
+                    aria-label="Next preview image"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

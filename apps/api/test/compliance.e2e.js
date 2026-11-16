@@ -407,6 +407,82 @@ async function main() {
         return 'HomeClient & CatalogClient motion upgrades verified';
       }
     );
+
+    await runTest(
+      'COMP-15',
+      'ProductDetailClient & CartClient wire variant value-swap, studio Lightbox modal, GPU free-shipping bar & shimmer skeletons',
+      async () => {
+        const pdpSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/product/ProductDetailClient.js'),
+          'utf8'
+        );
+        const cartSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/cart/CartClient.js'),
+          'utf8'
+        );
+
+        assert.ok(pdpSrc.includes('animate-value-swap'), 'PDP missing animate-value-swap');
+        assert.ok(
+          pdpSrc.includes('data-testid="product-lightbox-modal"'),
+          'PDP missing product-lightbox-modal'
+        );
+        assert.ok(pdpSrc.includes('aevo-skeleton-shimmer'), 'PDP missing aevo-skeleton-shimmer');
+        assert.equal(pdpSrc.includes('transition-all'), false, 'Forbidden transition-all in PDP');
+
+        assert.ok(
+          cartSrc.includes('data-testid="free-shipping-progress-bar"') &&
+            cartSrc.includes('origin-left'),
+          'CartClient missing GPU scaleX free-shipping-progress-bar'
+        );
+        assert.ok(cartSrc.includes('animate-value-swap'), 'CartClient missing animate-value-swap');
+        assert.ok(
+          cartSrc.includes('aevo-skeleton-shimmer'),
+          'CartClient missing aevo-skeleton-shimmer'
+        );
+        return 'PDP & CartClient motion upgrades verified';
+      }
+    );
+
+    await runTest(
+      'COMP-16',
+      'CheckoutClient, CheckoutSuccessPage & AiAssistantWidget wire error-shake, stroke check-draw & AI dot-matrix thinking swap',
+      async () => {
+        const checkoutSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/checkout/CheckoutClient.js'),
+          'utf8'
+        );
+        const successSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'app/(store)/checkout/success/page.js'),
+          'utf8'
+        );
+        const aiSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/ai/AiAssistantWidget.js'),
+          'utf8'
+        );
+
+        assert.ok(
+          checkoutSrc.includes('animate-error-shake') && checkoutSrc.includes('shakeKey'),
+          'CheckoutClient missing shakeKey + animate-error-shake'
+        );
+        assert.ok(
+          checkoutSrc.includes('animate-value-swap'),
+          'CheckoutClient missing animate-value-swap'
+        );
+        assert.ok(
+          successSrc.includes('animate-check-draw') && successSrc.includes('strokeDasharray'),
+          'CheckoutSuccessPage missing stroke-drawing SVG checkmark'
+        );
+        assert.ok(
+          aiSrc.includes('animate-value-swap') && aiSrc.includes('data-testid="ai-dot-matrix"'),
+          'AiAssistantWidget missing thinking status value-swap or ai-dot-matrix'
+        );
+        assert.ok(
+          aiSrc.includes('requestAnimationFrame') && aiSrc.includes('memo(function ChatMessageBubble'),
+          'AiAssistantWidget must preserve requestAnimationFrame streaming & memo(ChatMessageBubble)'
+        );
+        return 'Checkout, Order Success & AI Widget motion upgrades verified';
+      }
+    );
   } finally {
     await prisma.$disconnect();
   }

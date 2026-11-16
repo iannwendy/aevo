@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { cookies, headers } from 'next/headers';
 import {
-  CheckCircle2,
   Package,
   MapPin,
   CreditCard,
@@ -90,7 +89,31 @@ export default async function CheckoutSuccessPage({ searchParams }) {
             <div className="bg-surface border border-border rounded-card p-8 md:p-10 mb-8 animate-scale-in">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-pill bg-success/10 text-success flex items-center justify-center shrink-0 animate-badge-pop">
-                  <CheckCircle2 className="w-6 h-6" strokeWidth={1.75} />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                    className="w-6 h-6"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="9.5"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      className="opacity-35"
+                    />
+                    <path
+                      d="M8.25 12.25L10.9 14.9L16 9.5"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeDasharray="28"
+                      strokeDashoffset="0"
+                      className="animate-check-draw"
+                    />
+                  </svg>
                 </div>
                 <div className="flex-1">
                   <span className="text-caption font-mono uppercase tracking-widest text-success">

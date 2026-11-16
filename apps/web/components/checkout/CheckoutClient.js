@@ -108,6 +108,9 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
   // Submission state
   const [stepError, setStepError] = useState(null);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const triggerErrorShake = () => setShakeKey((k) => k + 1);
 
   useEffect(() => {
     let active = true;
@@ -213,6 +216,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
     const clean = discountInput.trim().toUpperCase();
     if (!clean) {
       setDiscountFeedback({ type: 'error', message: t('checkout.enterDiscountError') });
+      triggerErrorShake();
       return;
     }
 
@@ -232,6 +236,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
       setAppliedDiscount(null);
       const msg = err?.response?.data?.error || t('checkout.invalidDiscountError');
       setDiscountFeedback({ type: 'error', message: msg });
+      triggerErrorShake();
     } finally {
       setValidatingDiscount(false);
     }
@@ -242,11 +247,13 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
     if (e) e.preventDefault();
     if (!user) {
       setPointsFeedback({ type: 'error', message: t('checkout.signInToRedeemError') });
+      triggerErrorShake();
       return;
     }
     const pts = parseInt(pointsInput, 10);
     if (Number.isNaN(pts) || pts < 0) {
       setPointsFeedback({ type: 'error', message: t('checkout.validPointsError') });
+      triggerErrorShake();
       return;
     }
     const available = user.loyaltyPoints || 0;
@@ -255,6 +262,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
         type: 'error',
         message: t('checkout.insufficientPointsError', { available }),
       });
+      triggerErrorShake();
       return;
     }
     setAppliedPoints(pts);
@@ -276,19 +284,23 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
     if (step === 1) {
       if (!email.trim() || !email.includes('@')) {
         setStepError(t('checkout.validEmailError'));
+        triggerErrorShake();
         return;
       }
       if (!fullName.trim()) {
         setStepError(t('checkout.recipientNameError'));
+        triggerErrorShake();
         return;
       }
       if (!phone.trim()) {
         setStepError(t('checkout.phoneError'));
+        triggerErrorShake();
         return;
       }
     } else if (step === 2) {
       if (!address.trim() || !city.trim()) {
         setStepError(t('checkout.addressCityError'));
+        triggerErrorShake();
         return;
       }
     }
@@ -299,6 +311,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
     setStepError(null);
     if (!email.trim() || !fullName.trim() || !phone.trim() || !address.trim()) {
       setStepError(t('checkout.completeDetailsError'));
+      triggerErrorShake();
       return;
     }
 
@@ -338,6 +351,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
       const msg =
         err?.response?.data?.error || t('checkout.placeOrderError');
       setStepError(msg);
+      triggerErrorShake();
       setPlacingOrder(false);
     }
   };
@@ -400,8 +414,9 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
 
         {stepError && (
           <div
+            key={`step-err-${shakeKey}`}
             data-testid="checkout-error"
-            className="mt-6 p-4 rounded-xl border border-danger/30 bg-danger/10 text-danger text-small animate-slide-up"
+            className="mt-6 p-4 rounded-xl border border-danger/30 bg-danger/10 text-danger text-small animate-error-shake"
           >
             {stepError}
           </div>
@@ -897,7 +912,7 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
 
               {/* Items List */}
               {loading ? (
-                <div className="h-24 rounded-xl bg-canvas animate-pulse" />
+                <div className="h-24 rounded-xl aevo-skeleton-shimmer" />
               ) : items.length === 0 ? (
                 <p className="text-small text-secondary">{t('checkout.emptyCartNotice')}</p>
               ) : (
@@ -954,11 +969,12 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                 </form>
                 {discountFeedback && (
                   <p
+                    key={discountFeedback.type === 'error' ? `disc-err-${shakeKey}` : 'disc-ok'}
                     data-testid="checkout-discount-feedback"
-                    className={`mt-2 text-caption animate-slide-up ${
+                    className={`mt-2 text-caption ${
                       discountFeedback.type === 'success'
-                        ? 'text-success'
-                        : 'text-danger'
+                        ? 'text-success animate-slide-up'
+                        : 'text-danger animate-error-shake'
                     }`}
                   >
                     {discountFeedback.message}
@@ -1013,11 +1029,12 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                 </form>
                 {pointsFeedback && (
                   <p
+                    key={pointsFeedback.type === 'error' ? `pts-err-${shakeKey}` : 'pts-ok'}
                     data-testid="checkout-points-feedback"
-                    className={`mt-2 text-caption animate-slide-up ${
+                    className={`mt-2 text-caption ${
                       pointsFeedback.type === 'success'
-                        ? 'text-success'
-                        : 'text-danger'
+                        ? 'text-success animate-slide-up'
+                        : 'text-danger animate-error-shake'
                     }`}
                   >
                     {pointsFeedback.message}
@@ -1069,8 +1086,9 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                 <div className="pt-3 border-t border-border flex items-baseline justify-between">
                   <dt className="text-base font-medium text-ink">{t('checkout.total')}</dt>
                   <dd
+                    key={totalAmount}
                     data-testid="checkout-total"
-                    className="text-2xl font-display font-medium text-ink"
+                    className="inline-block text-2xl font-display font-medium text-ink animate-value-swap"
                   >
                     {formatPrice(totalAmount)}
                   </dd>

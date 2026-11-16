@@ -246,11 +246,22 @@ export default function CartClient({ initialCart }) {
               {[1, 2].map((n) => (
                 <div
                   key={n}
-                  className="h-36 rounded-2xl bg-surface border border-border animate-pulse"
-                />
+                  className="rounded-2xl bg-surface border border-border p-5 flex gap-5"
+                >
+                  <div className="w-28 aspect-[4/3] rounded-xl aevo-skeleton-shimmer shrink-0" />
+                  <div className="flex-1 space-y-3 py-1">
+                    <div className="h-3.5 w-32 rounded aevo-skeleton-shimmer" />
+                    <div className="h-5 w-3/4 rounded-md aevo-skeleton-shimmer" />
+                    <div className="h-9 w-full rounded-lg aevo-skeleton-shimmer mt-2" />
+                  </div>
+                </div>
               ))}
             </div>
-            <div className="lg:col-span-4 h-80 rounded-2xl bg-surface border border-border animate-pulse" />
+            <div className="lg:col-span-4 rounded-2xl bg-surface border border-border p-6 space-y-4">
+              <div className="h-6 w-40 rounded-md aevo-skeleton-shimmer" />
+              <div className="h-24 w-full rounded-xl aevo-skeleton-shimmer" />
+              <div className="h-12 w-full rounded-xl aevo-skeleton-shimmer" />
+            </div>
           </div>
         ) : items.length === 0 ? (
           <div
@@ -388,8 +399,9 @@ export default function CartClient({ initialCart }) {
                         {/* Unit & Line Price */}
                         <div className="text-right">
                           <div
+                            key={lineTotal}
                             data-testid={`cart-item-total-${item.id}`}
-                            className="text-base font-medium text-ink"
+                            className="inline-block text-base font-medium text-ink animate-value-swap"
                           >
                             {formatPrice(lineTotal)}
                           </div>
@@ -445,22 +457,46 @@ export default function CartClient({ initialCart }) {
                     {t('cart.estimatedTotal')}
                   </span>
                   <span
+                    key={total}
                     data-testid="cart-total"
-                    className="text-2xl font-display font-medium text-ink"
+                    className="inline-block text-2xl font-display font-medium text-ink animate-value-swap"
                   >
                     {formatPrice(total)}
                   </span>
                 </div>
 
-                {subtotal < FREE_SHIPPING_THRESHOLD && (
-                  <p className="text-caption text-secondary bg-canvas border border-border rounded-xl p-3">
-                    {t('cart.freeShippingHintPrefix')}{' '}
-                    <strong className="text-ink font-medium">
-                      {formatPrice(FREE_SHIPPING_THRESHOLD - subtotal)}
-                    </strong>{' '}
-                    {t('cart.freeShippingHintSuffix')}
-                  </p>
-                )}
+                {/* GPU scaleX Free-Shipping Progress Bar */}
+                <div className="bg-canvas border border-border rounded-xl p-3 space-y-2">
+                  <div className="h-1.5 w-full rounded-full bg-border/60 overflow-hidden">
+                    <div
+                      data-testid="free-shipping-progress-bar"
+                      style={{
+                        transform: `scaleX(${
+                          subtotal >= FREE_SHIPPING_THRESHOLD
+                            ? 1
+                            : Math.min(1, Math.max(0.04, subtotal / FREE_SHIPPING_THRESHOLD))
+                        })`,
+                      }}
+                      className={`h-full w-full origin-left rounded-full transition-transform duration-[320ms] ease-[var(--aevo-ease-out)] ${
+                        subtotal >= FREE_SHIPPING_THRESHOLD ? 'bg-sage' : 'bg-primary'
+                      }`}
+                    />
+                  </div>
+                  {subtotal < FREE_SHIPPING_THRESHOLD ? (
+                    <p className="text-caption text-secondary">
+                      {t('cart.freeShippingHintPrefix')}{' '}
+                      <strong className="text-ink font-medium">
+                        {formatPrice(FREE_SHIPPING_THRESHOLD - subtotal)}
+                      </strong>{' '}
+                      {t('cart.freeShippingHintSuffix')}
+                    </p>
+                  ) : (
+                    <p className="text-caption text-sage font-medium flex items-center gap-1.5">
+                      <Truck size={13} className="shrink-0" />
+                      <span>{t('cart.free')} — {t('cart.shippingFee')}</span>
+                    </p>
+                  )}
+                </div>
 
                 <div className="space-y-3">
                   <Link

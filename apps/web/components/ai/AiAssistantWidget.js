@@ -334,11 +334,11 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
               >
                 {isCopied ? (
                   <>
-                    <Check size={11} />
+                    <Check size={11} className="text-sage animate-scale-in" />
                     <span>{locale === 'vi' ? 'Đã chép' : 'Copied'}</span>
                   </>
                 ) : (
-                  <Copy size={11} />
+                  <Copy size={11} className="animate-scale-in" />
                 )}
               </button>
             )}
@@ -1020,12 +1020,22 @@ export default function AiAssistantWidget() {
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Sparkles size={14} className="shrink-0 animate-spin text-ink" />
-                  <span className="truncate">{thinkingLabels[thinkingStep] || t('ai.thinking')}</span>
+                  <span
+                    key={thinkingStep}
+                    className="inline-block truncate animate-value-swap"
+                  >
+                    {thinkingLabels[thinkingStep] || t('ai.thinking')}
+                  </span>
                 </div>
-                <span className="flex items-center gap-1 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-ink/60 animate-bounce" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-ink/40 animate-bounce [animation-delay:120ms]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-ink/20 animate-bounce [animation-delay:240ms]" />
+                <span
+                  data-testid="ai-dot-matrix"
+                  aria-hidden="true"
+                  className="grid grid-cols-2 gap-1 shrink-0"
+                >
+                  <span className="w-1.5 h-1.5 rounded-[2px] bg-ink/70 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-[2px] bg-ink/45 animate-pulse [animation-delay:120ms]" />
+                  <span className="w-1.5 h-1.5 rounded-[2px] bg-ink/45 animate-pulse [animation-delay:240ms]" />
+                  <span className="w-1.5 h-1.5 rounded-[2px] bg-ink/70 animate-pulse [animation-delay:360ms]" />
                 </span>
               </div>
             )}
