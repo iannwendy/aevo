@@ -46,6 +46,13 @@
     --color-border: #E5E5E3;
     --color-sage: #52665C;
     --color-titanium: #A3A7AD;
+
+    /* AEVO Internal Motion Scale (Asymmetric Open/Close & GPU Curves) */
+    --aevo-dur-quick: 140ms;
+    --aevo-dur-fast: 240ms;
+    --aevo-dur-slow: 380ms;
+    --aevo-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --aevo-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
   .dark {
@@ -254,6 +261,66 @@
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
   }
+
+  /* GPU-composited structured skeleton shimmer (uses transform: translate3d, zero layout/paint storm) */
+  .aevo-skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: rgb(var(--aevo-surface-muted-rgb) / 0.85);
+  }
+
+  .aevo-skeleton-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translate3d(-100%, 0, 0);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(var(--aevo-surface-rgb) / 0.65) 50%,
+      transparent 100%
+    );
+    animation: shimmer 1.8s linear infinite;
+    pointer-events: none;
+  }
+
+  .dark .aevo-skeleton-shimmer::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(var(--aevo-text-rgb) / 0.08) 50%,
+      transparent 100%
+    );
+  }
+
+  /* Subtle Liquid Glass cursor-tracked specular highlight */
+  .aevo-glass-glare {
+    background: radial-gradient(
+      360px circle at var(--glare-x, 50%) var(--glare-y, 35%),
+      rgba(255, 255, 255, 0.22),
+      transparent 65%
+    );
+    pointer-events: none;
+  }
+
+  .dark .aevo-glass-glare {
+    background: radial-gradient(
+      360px circle at var(--glare-x, 50%) var(--glare-y, 35%),
+      rgba(255, 255, 255, 0.09),
+      transparent 65%
+    );
+  }
+}
+
+/* Circular Theme Reveal via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
 }
 
 @layer utilities {

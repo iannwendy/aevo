@@ -64,10 +64,10 @@ export default function SettingsMenu({ className = '' }) {
         role="dialog"
         aria-label={t('header.settingsMenuAria')}
         data-testid="settings-menu-panel"
-        className={`absolute right-0 top-full mt-2 w-72 rounded-2xl border border-border bg-surface p-4 shadow-xl z-50 transition-gpu duration-200 ease-out origin-top-right ${
+        className={`absolute right-0 top-full mt-2 w-72 rounded-2xl border border-border bg-surface p-4 shadow-xl z-50 transition-gpu origin-top-right ${
           open
-            ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto visible'
-            : 'opacity-0 scale-95 -translate-y-1 pointer-events-none invisible'
+            ? 'duration-[240ms] opacity-100 scale-100 translate-y-0 pointer-events-auto visible'
+            : 'duration-[140ms] opacity-0 scale-[0.96] -translate-y-1.5 pointer-events-none invisible'
         }`}
       >
         {/* Theme Section */}

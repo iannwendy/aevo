@@ -75,11 +75,22 @@ export default function SiteHeader() {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-surface text-ink hover:bg-surface-muted hover:-translate-y-0.5 active:scale-95 transition-gpu duration-200 focus-ring"
           >
-            {mobileMenuOpen ? (
-              <X size={18} aria-hidden="true" className="animate-scale-in" />
-            ) : (
-              <Menu size={18} aria-hidden="true" className="animate-scale-in" />
-            )}
+            <span className="relative w-[18px] h-[18px] inline-flex items-center justify-center">
+              <Menu
+                size={18}
+                aria-hidden="true"
+                className={`absolute transition-gpu duration-[220ms] ${
+                  mobileMenuOpen ? 'opacity-0 scale-75 rotate-45' : 'opacity-100 scale-100 rotate-0'
+                }`}
+              />
+              <X
+                size={18}
+                aria-hidden="true"
+                className={`absolute transition-gpu duration-[220ms] ${
+                  mobileMenuOpen ? 'opacity-100 scale-100 rotate-0' : 'opacity-0 scale-75 -rotate-45'
+                }`}
+              />
+            </span>
           </button>
           <Link
             href="/"

@@ -326,6 +326,54 @@ async function main() {
         return '5-line validation, clean tree, and portable test loaders verified';
       }
     );
+
+    await runTest(
+      'COMP-11',
+      'globals.css & tailwind.config.js define internal AEVO motion tokens, shimmer, View Transition CSS, and GPU keyframes',
+      async () => {
+        const globalsCss = fs.readFileSync(path.join(WEB_DIR, 'app/globals.css'), 'utf8');
+        const twCfg = fs.readFileSync(path.join(WEB_DIR, 'tailwind.config.js'), 'utf8');
+
+        for (const token of [
+          '--aevo-dur-quick',
+          '--aevo-dur-fast',
+          '--aevo-dur-slow',
+          '--aevo-ease-out',
+          '--aevo-ease-spring',
+          '.aevo-skeleton-shimmer',
+          '::view-transition-new(root)',
+        ]) {
+          assert.ok(globalsCss.includes(token), `Missing ${token} in globals.css`);
+        }
+        assert.equal(globalsCss.includes('transition-all'), false, 'Forbidden transition-all in globals.css');
+
+        for (const kf of ['aevoShake', 'aevoValueSwap', 'error-shake', 'value-swap']) {
+          assert.ok(twCfg.includes(kf), `Missing ${kf} in tailwind.config.js`);
+        }
+        assert.equal(twCfg.includes('backgroundPosition'), false, 'Forbidden backgroundPosition in tailwind.config.js');
+        return 'AEVO motion tokens, shimmer & GPU keyframes verified';
+      }
+    );
+
+    await runTest(
+      'COMP-12',
+      'ThemeSwitcher, LanguageSwitcher, SettingsMenu & SiteHeader wire sliding pills, View Transition & asymmetric open/close',
+      async () => {
+        const vtPath = path.join(WEB_DIR, 'lib/view-transition.js');
+        assert.equal(fs.existsSync(vtPath), true, 'Missing apps/web/lib/view-transition.js');
+        const vtSrc = fs.readFileSync(vtPath, 'utf8');
+        assert.ok(vtSrc.includes('startViewTransition') && vtSrc.includes('prefers-reduced-motion'));
+
+        const themeSrc = fs.readFileSync(path.join(WEB_DIR, 'components/ThemeSwitcher.js'), 'utf8');
+        const langSrc = fs.readFileSync(path.join(WEB_DIR, 'components/LanguageSwitcher.js'), 'utf8');
+        const settingsSrc = fs.readFileSync(path.join(WEB_DIR, 'components/SettingsMenu.js'), 'utf8');
+
+        assert.ok(themeSrc.includes('runThemeViewTransition') && themeSrc.includes('data-testid="theme-sliding-pill"'));
+        assert.ok(langSrc.includes('data-testid="lang-sliding-pill"'));
+        assert.ok(settingsSrc.includes('duration-[240ms]') && settingsSrc.includes('duration-[140ms]'));
+        return 'Header/Theme/Language motion primitives verified';
+      }
+    );
   } finally {
     await prisma.$disconnect();
   }

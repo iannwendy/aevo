@@ -59,6 +59,9 @@ module.exports = {
         'badge-pop': 'badgePop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both',
         shimmer: 'shimmer 2.2s linear infinite',
         'progress-sweep': 'progressSweep 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+        'error-shake': 'aevoShake 0.34s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'value-swap': 'aevoValueSwap 0.22s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'check-draw': 'aevoCheckDraw 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards',
       },
       keyframes: {
         fadeIn: {
@@ -106,6 +109,22 @@ module.exports = {
           '0%': { transform: 'scaleX(0)', opacity: '1' },
           '75%': { transform: 'scaleX(0.92)', opacity: '1' },
           '100%': { transform: 'scaleX(1)', opacity: '0' },
+        },
+        aevoShake: {
+          '0%': { transform: 'translateX(0)' },
+          '20%': { transform: 'translateX(-6px)' },
+          '45%': { transform: 'translateX(6px)' },
+          '70%': { transform: 'translateX(-4px)' },
+          '88%': { transform: 'translateX(2px)' },
+          '100%': { transform: 'none' },
+        },
+        aevoValueSwap: {
+          '0%': { opacity: '0.35', transform: 'translateY(4px)' },
+          '100%': { opacity: '1', transform: 'none' },
+        },
+        aevoCheckDraw: {
+          '0%': { strokeDashoffset: '28', opacity: '0.4' },
+          '100%': { strokeDashoffset: '0', opacity: '1' },
         },
       },
     },
