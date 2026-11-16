@@ -985,12 +985,12 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
                     </span>
                   )}
                 </div>
-                <form onSubmit={handleApplyPoints} className="flex gap-2">
+                <form onSubmit={handleApplyPoints} noValidate className="flex gap-2">
                   <input
                     id="checkout-loyalty-input"
                     type="number"
                     min="0"
-                    step="10"
+                    step="1"
                     value={pointsInput}
                     onChange={(e) => setPointsInput(e.target.value)}
                     placeholder={

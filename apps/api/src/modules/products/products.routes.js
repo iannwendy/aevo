@@ -309,6 +309,16 @@ async function listProductsHandler(req, res) {
       prisma.product.count({ where }),
     ]);
 
+    if (total === 0 && searchQuery.length >= 2) {
+      const esFallback = await searchProductsWithElasticsearch({
+        ...req.query,
+        fuzzy: 'true',
+      });
+      if (esFallback?.products?.length > 0) {
+        return res.json(esFallback);
+      }
+    }
+
     res.json({
       products: products.map(formatProductListItem),
       pagination: {
@@ -673,6 +683,13 @@ router.delete('/variants/:variantId', authMiddleware, adminOnly, async (req, res
 
     if (!existing) {
       return res.status(404).json({ error: 'Product variant not found' });
+    }
+
+    const activeCount = await prisma.productVariant.count({
+      where: { productId: existing.productId, isActive: true },
+    });
+    if (existing.isActive && activeCount <= 2) {
+      return res.status(400).json({ error: 'Each product must keep at least 2 active variants' });
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -1181,6 +1198,13 @@ router.delete('/:id/variants/:variantId', authMiddleware, adminOnly, async (req,
 
     if (!existing) {
       return res.status(404).json({ error: 'Product variant not found' });
+    }
+
+    const activeCount = await prisma.productVariant.count({
+      where: { productId: existing.productId, isActive: true },
+    });
+    if (existing.isActive && activeCount <= 2) {
+      return res.status(400).json({ error: 'Each product must keep at least 2 active variants' });
     }
 
     const updated = await prisma.$transaction(async (tx) => {

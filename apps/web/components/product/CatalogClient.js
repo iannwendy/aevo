@@ -320,12 +320,56 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      runVisualSearch({
-        imageBase64: dataUrl,
-        fileName: file.name,
-        previewUrl: dataUrl,
-      });
+      const rawDataUrl = String(reader.result || '');
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        runVisualSearch({
+          imageBase64: rawDataUrl,
+          fileName: file.name,
+          previewUrl: rawDataUrl,
+        });
+        return;
+      }
+
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const maxDim = 480;
+          let width = img.naturalWidth || img.width || maxDim;
+          let height = img.naturalHeight || img.height || maxDim;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.max(1, Math.round(width * scale));
+            height = Math.max(1, Math.round(height * scale));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.74);
+          runVisualSearch({
+            imageBase64: compressedDataUrl,
+            fileName: file.name,
+            previewUrl: rawDataUrl,
+          });
+        } catch {
+          runVisualSearch({
+            imageBase64: rawDataUrl,
+            fileName: file.name,
+            previewUrl: rawDataUrl,
+          });
+        }
+      };
+      img.onerror = () => {
+        runVisualSearch({
+          imageBase64: rawDataUrl,
+          fileName: file.name,
+          previewUrl: rawDataUrl,
+        });
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -514,14 +558,14 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           )}
         </div>
 
-        <form onSubmit={handlePriceApply} className="space-y-2.5">
+        <form onSubmit={handlePriceApply} noValidate className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="sr-only">Min Price</label>
               <input
                 type="number"
                 min="0"
-                step="100000"
+                step="1"
                 placeholder={t('catalog.minPricePlaceholder')}
                 value={minPriceInput}
                 onChange={(e) => setMinPriceInput(e.target.value)}
@@ -534,7 +578,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
               <input
                 type="number"
                 min="0"
-                step="100000"
+                step="1"
                 placeholder={t('catalog.maxPricePlaceholder')}
                 value={maxPriceInput}
                 onChange={(e) => setMaxPriceInput(e.target.value)}

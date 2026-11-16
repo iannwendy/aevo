@@ -297,6 +297,7 @@ router.get(
       email: user.email,
       fullName: user.fullName,
       role: user.role,
+      hasPassword: Boolean(user.password),
       loyaltyPoints: user.loyaltyPoints,
       addresses: user.addresses,
       oauthAccounts: user.oauthAccounts,

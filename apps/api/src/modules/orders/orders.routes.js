@@ -9,9 +9,11 @@ const { CLIENT_URL } = require('../../config/passport');
 const { generateOrderNumber } = require('../../utils/helpers');
 const { sendOrderConfirmationEmail } = require('../../services/mailer');
 const { publishDomainEvent } = require('../../utils/eventBus');
+const { setSessionState, getSessionState } = require('../../utils/redis');
 
 const guestCredentialsByOrderNumber = new Map();
 const GUEST_CREDENTIALS_TTL_MS = 15 * 60 * 1000;
+const GUEST_CREDENTIALS_TTL_SEC = 15 * 60;
 const GUEST_CREDENTIALS_MAX_ENTRIES = 500;
 
 function storeGuestCredentials(orderNumber, credentials) {
@@ -31,6 +33,20 @@ function storeGuestCredentials(orderNumber, credentials) {
     credentials,
     expiresAt: now + GUEST_CREDENTIALS_TTL_MS,
   });
+  setSessionState(`guest_creds:${orderNumber}`, credentials, GUEST_CREDENTIALS_TTL_SEC).catch(
+    () => {}
+  );
+}
+
+async function resolveGuestCredentials(orderNumber) {
+  const local = getGuestCredentials(orderNumber);
+  if (local) return local;
+  if (!orderNumber) return null;
+  try {
+    return (await getSessionState(`guest_creds:${orderNumber}`)) || null;
+  } catch {
+    return null;
+  }
 }
 
 function getGuestCredentials(orderNumber) {
@@ -477,6 +493,20 @@ router.post(
           });
           if (existingAddr) {
             addressId = existingAddr.id;
+            const nextPhone = String(shippingAddress.phone || '').trim();
+            const nextFullName = String(shippingAddress.fullName || '').trim();
+            if (
+              (nextPhone && existingAddr.phone !== nextPhone) ||
+              (nextFullName && existingAddr.fullName !== nextFullName)
+            ) {
+              await tx.address.update({
+                where: { id: existingAddr.id },
+                data: {
+                  ...(nextPhone && { phone: nextPhone }),
+                  ...(nextFullName && { fullName: nextFullName }),
+                },
+              });
+            }
           }
         }
 
@@ -678,9 +708,15 @@ router.get('/number/:orderNumber', optionalAuth, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
+    const canSeeGuestCreds = !req.user || isOwner;
+    const sharedGuestCreds = canSeeGuestCreds
+      ? await resolveGuestCredentials(order.orderNumber)
+      : null;
+
     res.json(
       enrichOrder(order, {
-        includeGuestCredentials: !req.user || isOwner,
+        includeGuestCredentials: canSeeGuestCreds,
+        ...(sharedGuestCreds && { autoCreatedAccount: sharedGuestCreds }),
       })
     );
   } catch (error) {
@@ -836,9 +872,15 @@ router.get('/:id', optionalAuth, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
+    const canSeeGuestCreds = !req.user || isOwner;
+    const sharedGuestCreds = canSeeGuestCreds
+      ? await resolveGuestCredentials(order.orderNumber)
+      : null;
+
     res.json(
       enrichOrder(order, {
-        includeGuestCredentials: !req.user || isOwner,
+        includeGuestCredentials: canSeeGuestCreds,
+        ...(sharedGuestCreds && { autoCreatedAccount: sharedGuestCreds }),
       })
     );
   } catch (error) {

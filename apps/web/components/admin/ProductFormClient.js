@@ -184,6 +184,15 @@ export default function ProductFormClient({ productId = null }) {
       return;
     }
 
+    const nonEmptyDescLines = description
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (nonEmptyDescLines.length < 5) {
+      setError('Product description must contain at least 5 non-empty lines.');
+      return;
+    }
+
     const validImages = images.map((u) => u.trim()).filter(Boolean);
     if (validImages.length < 3) {
       setError('Please provide at least 3 illustrative product image URLs.');

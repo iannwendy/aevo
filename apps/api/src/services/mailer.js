@@ -40,17 +40,20 @@ function getPublicSiteUrl() {
   const prodUrl =
     raw.find((u) => u.includes('aevo.io.vn')) ||
     raw.find((u) => /^https:\/\//i.test(u) && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(u));
-  return (prodUrl || 'https://aevo.io.vn').replace(/\/+$/, '');
+  return (prodUrl || raw[0] || 'https://aevo.io.vn').replace(/\/+$/, '');
 }
 
 /**
- * Rewrites loopback origins (`http://localhost:3000`) in action links to the public
- * HTTPS storefront URL so outgoing SMTP emails never trigger `WEIRD_PORT`,
- * `LOCALHOST_URI`, or `HTTPS_HTTP_MISMATCH` anti-phishing rules.
+ * Rewrites loopback origins (`http://localhost:3000`) in action links only when an explicit
+ * public HTTPS storefront URL (`EMAIL_PUBLIC_URL` / `PUBLIC_SITE_URL`, or non-localhost `CLIENT_URL`)
+ * is configured. Preserves `http://localhost:3000` during local/Docker runs so local reset tokens work.
  */
 function normalizePublicEmailUrl(rawUrl, siteUrl = getPublicSiteUrl()) {
   const cleaned = stripCrLf(String(rawUrl || '').trim());
   if (!cleaned) return '';
+  if (/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?=\/|\?|$)/i.test(siteUrl)) {
+    return cleaned;
+  }
   return cleaned.replace(
     /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?=\/|\?|$)/i,
     siteUrl

@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LogOut, Loader2, RefreshCw } from 'lucide-react';
-import { fetchProfile, postLogout } from '@/lib/auth-client';
+import { fetchProfile, postLogout, GOOGLE_AUTH_URL } from '@/lib/auth-client';
 import { updateProfile, changePassword } from '@/lib/account-client';
 import SiteHeader from '@/components/SiteHeader';
 import SiteFooter from '@/components/SiteFooter';
@@ -176,6 +176,16 @@ function ProfileView() {
   const googleAccount = (user.oauthAccounts || []).find(
     (a) => a.provider === 'google'
   );
+  const facebookAccount = (user.oauthAccounts || []).find(
+    (a) => a.provider === 'facebook'
+  );
+  const hasPassword =
+    user.hasPassword !== undefined ? Boolean(user.hasPassword) : !googleAccount && !facebookAccount;
+  const primaryProviderLabel = googleAccount
+    ? 'Google'
+    : facebookAccount
+    ? 'Facebook'
+    : t('profile.emailAndPassword');
 
   return (
     <PageFrame>
@@ -271,7 +281,7 @@ function ProfileView() {
         <StatCard label={t('profile.roleLabel')} value={titleCase(user.role)} />
         <StatCard
           label={t('profile.signInMethodLabel')}
-          value={googleAccount ? 'Google' : t('profile.emailAndPassword')}
+          value={primaryProviderLabel}
         />
       </div>
 
@@ -291,17 +301,17 @@ function ProfileView() {
         ) : (
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="font-medium">{t('profile.emailAndPassword')}</p>
+              <p className="font-medium">{primaryProviderLabel}</p>
               <p className="text-small text-secondary mt-1">
                 {t('profile.googleNotLinked')}
               </p>
             </div>
-            <Link
-              href="/login?next=%2Faccount%2Fprofile"
+            <a
+              href={GOOGLE_AUTH_URL}
               className="text-small font-medium hover:underline underline-offset-4 focus-ring rounded"
             >
               {t('profile.linkGoogle')}
-            </Link>
+            </a>
           </div>
         )}
       </Section>
@@ -314,7 +324,7 @@ function ProfileView() {
       </Section>
 
       <Section title={t('profile.passwordSection')}>
-        <ChangePasswordForm hasPassword={!googleAccount} />
+        <ChangePasswordForm hasPassword={hasPassword} />
       </Section>
 
       <Section title={t('profile.addressesSection')}>

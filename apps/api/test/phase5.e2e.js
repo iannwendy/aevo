@@ -17,11 +17,19 @@ const { execSync } = require('node:child_process');
 
 function loadPlaywright() {
   try {
-    return require('playwright');
+    return require("playwright");
   } catch {
-    const fallbackPath =
-      '/Users/iannwendy/.npm/_npx/31e32ef8478fbf80/node_modules/playwright';
-    return require(fallbackPath);
+    const os = require("node:os");
+    const npxRoot = path.join(os.homedir(), ".npm", "_npx");
+    if (fs.existsSync(npxRoot)) {
+      for (const dir of fs.readdirSync(npxRoot)) {
+        const candidate = path.join(npxRoot, dir, "node_modules", "playwright");
+        if (fs.existsSync(candidate)) {
+          return require(candidate);
+        }
+      }
+    }
+    throw new Error("Playwright module not found");
   }
 }
 

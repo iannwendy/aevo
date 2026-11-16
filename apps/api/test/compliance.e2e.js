@@ -156,6 +156,176 @@ async function main() {
         return 'docker-compose.yml elasticsearch JWT_SECRET & depends_on verified';
       }
     );
+
+    await runTest(
+      'COMP-05',
+      'mailer.js preserves localhost CLIENT_URL links when EMAIL_PUBLIC_URL is not set',
+      async () => {
+        const prevClient = process.env.CLIENT_URL;
+        const prevPublic = process.env.EMAIL_PUBLIC_URL;
+        process.env.CLIENT_URL = 'http://localhost:3000';
+        delete process.env.EMAIL_PUBLIC_URL;
+        delete require.cache[require.resolve('../src/services/mailer')];
+        const mailer = require('../src/services/mailer');
+        assert.equal(
+          typeof mailer.normalizePublicEmailUrl,
+          'function',
+          'Expected mailer.normalizePublicEmailUrl export for verification'
+        );
+        const normalized = mailer.normalizePublicEmailUrl(
+          'http://localhost:3000/reset-password?token=abc123'
+        );
+        if (prevClient !== undefined) process.env.CLIENT_URL = prevClient;
+        if (prevPublic !== undefined) process.env.EMAIL_PUBLIC_URL = prevPublic;
+        assert.equal(
+          normalized,
+          'http://localhost:3000/reset-password?token=abc123',
+          `Expected localhost reset URL to stay intact locally, got ${normalized}`
+        );
+        return `normalized=${normalized}`;
+      }
+    );
+
+    await runTest(
+      'COMP-06',
+      'auth.routes.js returns hasPassword and profile/page.js uses user.hasPassword & direct Google OAuth URL',
+      async () => {
+        const authSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/auth/auth.routes.js'),
+          'utf8'
+        );
+        const profileSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'app/account/profile/page.js'),
+          'utf8'
+        );
+        assert.ok(
+          authSrc.includes('hasPassword: Boolean(user.password)'),
+          'GET /api/auth/profile must return hasPassword: Boolean(user.password)'
+        );
+        assert.ok(
+          profileSrc.includes('user.hasPassword'),
+          'profile/page.js must check user.hasPassword instead of !googleAccount alone'
+        );
+        assert.equal(
+          profileSrc.includes('href="/login?next=%2Faccount%2Fprofile"'),
+          false,
+          'Link Google on profile/page.js must not bounce logged-in users through /login'
+        );
+        return 'hasPassword & direct Google OAuth link verified';
+      }
+    );
+
+    await runTest(
+      'COMP-07',
+      'Checkout loyalty input & Catalog price inputs allow unrestricted integer VND/point values',
+      async () => {
+        const checkoutSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/checkout/CheckoutClient.js'),
+          'utf8'
+        );
+        const catalogSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/product/CatalogClient.js'),
+          'utf8'
+        );
+        assert.equal(
+          checkoutSrc.includes('step="10"'),
+          false,
+          'CheckoutClient.js must not restrict loyalty input to step="10"'
+        );
+        assert.equal(
+          catalogSrc.includes('step="100000"'),
+          false,
+          'CatalogClient.js must not restrict min/max price inputs to step="100000"'
+        );
+        return 'step="1" unrestricted inputs verified';
+      }
+    );
+
+    await runTest(
+      'COMP-08',
+      'CatalogClient.js compresses uploaded visual-search images via <canvas> to prevent >71KB 413 errors',
+      async () => {
+        const catalogSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/product/CatalogClient.js'),
+          'utf8'
+        );
+        assert.ok(
+          catalogSrc.includes("toDataURL('image/jpeg'"),
+          'CatalogClient.js must compress uploaded images to JPEG via canvas before POST /api/ai/image-search'
+        );
+        return 'Client-side canvas JPEG compression verified';
+      }
+    );
+
+    await runTest(
+      'COMP-09',
+      'orders.routes.js syncs checkout phone + Redis guest credentials, and products.routes.js wires fuzzy ES fallback',
+      async () => {
+        const ordersSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/orders/orders.routes.js'),
+          'utf8'
+        );
+        const productsSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/products/products.routes.js'),
+          'utf8'
+        );
+        assert.ok(
+          ordersSrc.includes('setSessionState') && ordersSrc.includes('getSessionState'),
+          'orders.routes.js should back guestCredentials with Redis session state'
+        );
+        assert.ok(
+          ordersSrc.includes('tx.address.update'),
+          'orders.routes.js should update blank/changed phone on existingAddr during checkout'
+        );
+        assert.ok(
+          productsSrc.includes("fuzzy: 'true'"),
+          'products.routes.js should fall back to fuzzy Elasticsearch search when ILIKE returns 0 hits'
+        );
+        return 'Phone sync, Redis guest credentials & fuzzy ES fallback verified';
+      }
+    );
+
+    await runTest(
+      'COMP-10',
+      'ProductFormClient enforces >= 5 description lines, dead files removed, and test Playwright loader has no hardcoded user path',
+      async () => {
+        const formSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/admin/ProductFormClient.js'),
+          'utf8'
+        );
+        assert.ok(
+          formSrc.includes('< 5'),
+          'ProductFormClient.js must validate >= 5 non-empty description lines'
+        );
+        assert.equal(
+          fs.existsSync(path.join(ROOT_DIR, '.DS_Store')),
+          false,
+          'Root .DS_Store should be removed'
+        );
+        assert.equal(
+          fs.existsSync(path.join(WEB_DIR, 'components/theme-switcher.jsx')),
+          false,
+          'Unused theme-switcher.jsx should be removed'
+        );
+        assert.equal(
+          fs.existsSync(path.join(WEB_DIR, 'components/PageFrame.js')),
+          false,
+          'Unused PageFrame.js should be removed'
+        );
+
+        const testDir = path.join(API_DIR, 'test');
+        for (const f of fs.readdirSync(testDir)) {
+          if (!f.endsWith('.js') || f === 'compliance.e2e.js') continue;
+          const src = fs.readFileSync(path.join(testDir, f), 'utf8');
+          assert.equal(
+            src.includes('/Users/iannwendy/.npm/_npx/'),
+            false,
+            `Hardcoded machine path found in apps/api/test/${f}`
+          );
+        }
+        return '5-line validation, clean tree, and portable test loaders verified';
+      }
+    );
   } finally {
     await prisma.$disconnect();
   }
