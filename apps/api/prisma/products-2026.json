@@ -923,7 +923,7 @@
     "name": "GIGABYTE AI TOP 100 Z890 AT1I9N9-0005",
     "slug": "gigabyte-ai-top-100-z890-at1i9n9-0005",
     "brand": "GIGABYTE",
-    "category": "laptops",
+    "category": "components",
     "isNewArrival": true,
     "isBestSeller": true,
     "images": [
@@ -932,7 +932,7 @@
       "https://bizweb.dktcdn.net/100/329/122/products/pc-ai-gigabyte-ai-top-100-z890-at1i9n9-0005-11.jpg?v=1779957531830",
       "https://bizweb.dktcdn.net/100/329/122/products/pc-ai-gigabyte-ai-top-100-z890-at1i9n9-0005-02.jpg?v=1779957531830"
     ],
-    "description": "GIGABYTE AI TOP 100 Z890 AT1I9N9-0005 represents GIGABYTE's flagship 2026 computing architecture engineered for sustained high-load performance.\nConfigured with Ultra 9 285K, RTX 5090, RAM 128G D5, SSD 2TB, Thunderbolt 5 for demanding 2026 AI, engineering and creative workflows.\nHigh-refresh factory-calibrated display panel delivers 100% DCI-P3 wide colour gamut coverage and crisp HDR contrast.\nAdvanced phase-change thermal module and dual liquid-crystal polymer fans maintain peak boost clocks under heavy rendering.\nHigh-bandwidth LPDDR5X/DDR5 memory and PCIe Gen4/Gen5 NVMe storage eliminate bottlenecks in large 3D and 8K projects.\nFull studio connectivity includes Thunderbolt 4 / USB4 Type-C, HDMI 2.1, Wi-Fi 7 and fast-charge power delivery.",
+    "description": "GIGABYTE AI TOP 100 Z890 AT1I9N9-0005 is a flagship desktop workstation system engineered for sustained local AI training and rendering.\nConfigured with Intel Core Ultra 9 285K, GeForce RTX 5090, 128GB DDR5 ECC-grade memory, 2TB PCIe Gen5 SSD, and dual Thunderbolt 5.\nServer-grade Z890 workstation motherboard architecture delivers full PCIe 5.0 lane bandwidth for multi-GPU expansion.\nHigh-static-pressure liquid cooling loop and multi-zone chassis airflow maintain peak boost clocks under 24/7 compute loads.\nDual 10GbE LAN and Wi-Fi 7 networking eliminate I/O bottlenecks across NAS storage clusters and 8K studio pipelines.\nPre-validated workstation BIOS and Ubuntu / Windows 11 Pro hardware compatibility with official GIGABYTE enterprise warranty.",
     "variants": [
       {
         "name": "Standard Config / 1TB SSD",
@@ -995,7 +995,7 @@
     "name": "ASUS ROG NUC 16 Edition 20 RNUC16JNK9X8ADA2",
     "slug": "asus-rog-nuc-16-edition-20-rnuc16jnk9x8ada2",
     "brand": "ASUS",
-    "category": "laptops",
+    "category": "components",
     "isNewArrival": true,
     "isBestSeller": false,
     "images": [
@@ -1004,7 +1004,7 @@
       "https://bizweb.dktcdn.net/100/329/122/products/may-tinh-mini-pc-asus-rog-nuc-16-edition-20-rnuc16jnk9x8ada2-04.jpg?v=1780907255283",
       "https://bizweb.dktcdn.net/100/329/122/products/may-tinh-mini-pc-asus-rog-nuc-16-edition-20-rnuc16jnk9x8ada2-05.jpg?v=1780907256423"
     ],
-    "description": "ASUS ROG NUC 16 Edition 20 RNUC16JNK9X8ADA2 represents ASUS's flagship 2026 computing architecture engineered for sustained high-load performance.\nConfigured with Ultra 9 290HX Plus, RTX 5090 24GB GDDR7, SSD 2TB, Windows 11 for demanding 2026 AI, engineering and creative workflows.\nHigh-refresh factory-calibrated display panel delivers 100% DCI-P3 wide colour gamut coverage and crisp HDR contrast.\nAdvanced phase-change thermal module and dual liquid-crystal polymer fans maintain peak boost clocks under heavy rendering.\nHigh-bandwidth LPDDR5X/DDR5 memory and PCIe Gen4/Gen5 NVMe storage eliminate bottlenecks in large 3D and 8K projects.\nFull studio connectivity includes Thunderbolt 4 / USB4 Type-C, HDMI 2.1, Wi-Fi 7 and fast-charge power delivery.",
+    "description": "ASUS ROG NUC 16 Edition 20 RNUC16JNK9X8ADA2 is a compact SFF desktop workstation PC engineered for high-density studio setups.\nConfigured with Intel Core Ultra 9 290HX Plus, discrete RTX 5090 24GB GDDR7 graphics, 2TB NVMe Gen5 SSD, and Windows 11.\nTool-less modular 3-liter aluminum chassis allows rapid SO-DIMM DDR5 memory and dual M.2 2280 storage upgrades.\nTriple-fan vapor-chamber thermal module sustains full GPU and CPU TDP with whisper-quiet studio acoustics.\nSupports quad 4K 144Hz external monitors via Thunderbolt 4, dual DisplayPort 2.1, and HDMI 2.1 outputs.\nIntegrated 2.5GbE Ethernet and Intel Killer Wi-Fi 7 deliver ultra-low-latency workstation and gaming connectivity.",
     "variants": [
       {
         "name": "Standard Config / 1TB SSD",
@@ -1628,7 +1628,7 @@
       {
         "name": "Ultimate Config / 2TB SSD",
         "sku": "GIG-LAP-2620-V2",
-        "price": 999999999,
+        "price": 68990000,
         "comparePrice": null,
         "inventory": 15
       }
@@ -4100,7 +4100,7 @@
       "https://bizweb.dktcdn.net/100/443/218/products/keychronthunderbolt5dock-14-in-1-3-20260929-161625.jpg?v=1790674019883",
       "https://bizweb.dktcdn.net/100/443/218/products/keychronthunderbolt5dock-14-in-1-4-20260929-161625.jpg?v=1790674020810"
     ],
-    "description": "Keychron 14-Port Thunderbolt 5 Docking Station (120Gbps) is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Keychron.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Keychron warranty coverage.",
+    "description": "Keychron 14-Port Thunderbolt 5 Docking Station delivers 120Gbps Bandwidth Boost for multi-display Mac and PC workstations.\nEquipped with three downstream Thunderbolt 5 ports, DisplayPort 2.1, 2.5GbE RJ-45 Ethernet, and UHS-II SD/microSD 4.0 readers.\nDrives up to triple 8K 60Hz or triple 4K 144Hz studio reference monitors from a single host Thunderbolt connection.\nCNC-machined anodized aluminum chassis acts as a passive heatsink during sustained PCIe NVMe and 10Gbps USB-A transfers.\nPlug-and-play compatibility with macOS MacBook Pro M5, Mac Studio, and Windows Thunderbolt 4/5 workstation laptops.\nIncludes host-side 140W USB-PD pass-through support and official Keychron workstation hardware warranty.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4110,7 +4110,7 @@
         "inventory": 15
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Pro Studio Edition (with 1.0m Braided TB5 Data Cable)",
         "sku": "KEY-ACC-2601-V2",
         "price": 11800000,
         "comparePrice": null,
@@ -4127,7 +4127,7 @@
     "name": "Synology E10G30-T2 Dual-Port 10GbE RJ-45 PCIe Network Adapter",
     "slug": "synology-e10g30-t2-dual-port-10gbe-rj-45-pcie-network-adapter",
     "brand": "Synology",
-    "category": "accessories",
+    "category": "components",
     "isNewArrival": true,
     "isBestSeller": false,
     "images": [
@@ -4136,7 +4136,7 @@
       "https://bizweb.dktcdn.net/100/329/122/products/card-mang-synology-e10g30-t2-dual-port-10-gigabit-rj-45-03.jpg?v=1789458606930",
       "https://bizweb.dktcdn.net/100/329/122/products/card-mang-synology-e10g30-t2-dual-port-10-gigabit-rj-45-04.jpg?v=1789458608100"
     ],
-    "description": "Synology E10G30-T2 Dual-Port 10GbE RJ-45 PCIe Network Adapter is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Synology.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Synology warranty coverage.",
+    "description": "Synology E10G30-T2 is a dual-port 10GbE RJ-45 PCIe 3.0 x8 network interface card built for desktop workstations and NAS servers.\nDelivers dual 10Gbps IEEE 802.3an Base-T ports with Link Aggregation support for up to 20Gbps full-duplex throughput.\nAuto-negotiates across 10GbE, 5GbE, 2.5GbE, 1GbE, and 100Mbps over standard Cat6 / Cat6a copper cabling.\nHardware TCP/UDP/IP checksum offloading and 9KB Jumbo Frames minimize host CPU overhead during large RAID transfers.\nOversized aluminum finned heatsink keeps the 10GbE controller cool inside compact workstation towers.\nShips with both standard full-height and low-profile PCIe slot brackets backed by official Synology hardware warranty.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4146,7 +4146,7 @@
         "inventory": 16
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Dual-Pack Workstation & NAS 10GbE Kit (Full + Low-Profile Brackets)",
         "sku": "SYN-ACC-2602-V2",
         "price": 9100000,
         "comparePrice": null,
@@ -4172,7 +4172,7 @@
       "https://bizweb.dktcdn.net/100/031/560/products/broshop-tram-sac-anker-prime-160w-14-in-1-ho-tro-triple-display-displaylink-bo-chuyen-doi-hub-a83b3-3.jpg?v=1766824837843",
       "https://bizweb.dktcdn.net/100/031/560/products/broshop-tram-sac-anker-prime-160w-14-in-1-ho-tro-triple-display-displaylink-bo-chuyen-doi-hub-a83b3-15.jpg?v=1766825136570"
     ],
-    "description": "Anker Prime 160W 14-in-1 Triple Display Docking Station (A83B3) is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Anker.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Anker warranty coverage.",
+    "description": "Anker Prime 14-in-1 Triple Display Docking Station (A83B3) expands a single workstation USB-C port into 14 desktop I/O interfaces.\nDual HDMI 2.1 and DisplayPort outputs support triple external 4K monitors across macOS and Windows desktop setups.\nProvides 10Gbps USB-C and USB-A data ports for external NVMe SSD enclosures, audio interfaces, and capture cards.\nIntegrated 2.5GbE RJ-45 network port ensures stable wired gigabit connectivity for engineering and cloud builds.\nVertical CNC-finished desktop enclosure minimizes desk footprint with front-facing status telemetry.\nUniversal workstation compatibility with MacBook Pro, ThinkPad, and Dell XPS notebooks with official Anker warranty.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4182,7 +4182,7 @@
         "inventory": 17
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Workstation Bundle (with Dual Braided USB4 Data Cables)",
         "sku": "ANK-ACC-2603-V2",
         "price": 9000000,
         "comparePrice": null,
@@ -4199,7 +4199,7 @@
     "name": "Synology E10G30-T1 Single-Port 10GbE RJ-45 PCIe Network Adapter",
     "slug": "synology-e10g30-t1-single-port-10gbe-rj-45-pcie-network-adapter",
     "brand": "Synology",
-    "category": "accessories",
+    "category": "components",
     "isNewArrival": false,
     "isBestSeller": false,
     "images": [
@@ -4208,7 +4208,7 @@
       "https://bizweb.dktcdn.net/100/329/122/products/card-mang-synology-e10g30-t1-single-port-10-gigabit-base-t-04.jpg?v=1789456908443",
       "https://bizweb.dktcdn.net/100/329/122/products/card-mang-synology-e10g30-t1-single-port-10-gigabit-base-t-05.jpg?v=1789456909303"
     ],
-    "description": "Synology E10G30-T1 Single-Port 10GbE RJ-45 PCIe Network Adapter is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Synology.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Synology warranty coverage.",
+    "description": "Synology E10G30-T1 is a single-port 10GbE RJ-45 PCIe 3.0 x4 network adapter engineered for high-speed workstation networking.\nUpgrades desktop PCs and servers to 10Gbps Ethernet bandwidth over existing Cat6a RJ-45 infrastructure up to 100 meters.\nSupports IEEE 802.3an/bz multi-gigabit speeds (10G / 5G / 2.5G / 1G) for seamless switch interoperability.\nHardware packet offload engine accelerates SMB multichannel video editing directly against NVMe NAS storage.\nLow-power controller with extruded aluminum heatsink ensures silent, fanless thermal operation under sustained load.\nIncludes both full-height and low-profile PCIe brackets for ATX towers and small-form-factor workstations.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4218,7 +4218,7 @@
         "inventory": 18
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Workstation Kit (with Shielded Cat6a 10GbE Patch Cable)",
         "sku": "SYN-ACC-2604-V2",
         "price": 4900000,
         "comparePrice": null,
@@ -4244,7 +4244,7 @@
       "https://bizweb.dktcdn.net/100/443/218/products/g3-b0cf4037-205d-407b-bfd5-6f23d7cca227.webp?v=1792398703033",
       "https://bizweb.dktcdn.net/100/443/218/products/g4-2ce01c8f-8419-4f1c-af90-3a5bba55bbc3.webp?v=1792398704640"
     ],
-    "description": "Elgato Wave Mic Arm MK.2 Studio Boom Arm (10AAY9901) is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Elgato.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Elgato warranty coverage.",
+    "description": "Elgato Wave Mic Arm MK.2 (10AAY9901) is an all-metal low-profile desk mount arm designed for PC workstation audio peripherals.\nInternal spring suspension and 360-degree horizontal rotation position USB/XLR PC microphones cleanly below monitor sightlines.\nIntegrated magnetic cable channels conceal USB-C and audio cables directly inside the extruded aluminum boom tubes.\nPadded C-clamp secures firmly onto workstation desks up to 60mm thick without marring wood or matte surfaces.\nIncludes 1/4-inch, 3/8-inch, and 5/8-inch thread adapters plus a removable riser column for clearing tall PC monitors.\nCounterweight-balanced ball head locks peripheral angle rigidly with official Elgato hardware warranty coverage.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4254,7 +4254,7 @@
         "inventory": 19
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Studio Desk Kit (with Riser Extension Column)",
         "sku": "ELG-ACC-2605-V2",
         "price": 4600000,
         "comparePrice": null,
@@ -4307,7 +4307,7 @@
     "name": "Razer Mouse Dock Pro V2 Wireless Magnetic Charging Transceiver",
     "slug": "razer-mouse-dock-pro-v2-wireless-magnetic-charging-transceiver",
     "brand": "Razer",
-    "category": "accessories",
+    "category": "peripherals",
     "isNewArrival": false,
     "isBestSeller": false,
     "images": [
@@ -4316,7 +4316,7 @@
       "https://bizweb.dktcdn.net/100/443/218/products/razer-mouse-dock-v2-pro-mat-ben.webp?v=1791777275303",
       "https://bizweb.dktcdn.net/100/443/218/products/razer-mouse-dock-v2-pro-puck.webp?v=1791777275303"
     ],
-    "description": "Razer Mouse Dock Pro V2 Wireless Magnetic Charging Transceiver is a flagship 2026 desktop and mobile power/connectivity accessory engineered by Razer.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official Razer warranty coverage.",
+    "description": "Razer Mouse Dock Pro V2 is a desktop 8000Hz HyperPolling wireless USB-C transceiver and magnetic dock for Razer PC mice.\nIntegrated 8KHz ultra-low-latency wireless receiver cuts polling interval to 0.125ms for high-refresh 240Hz–500Hz PC monitors.\nIncludes the drop-in magnetic wireless receiver puck compatible with Viper, Basilisk, and Cobra Pro computer mice.\nWeighted anti-slip Chroma RGB base anchors firmly on desktop mats and displays real-time polling and connection status.\nBraided USB-C to USB-A PC host interconnect keeps the 8KHz transceiver positioned away from motherboard RF interference.\nFull Razer Synapse desktop customization across Windows and macOS workstations with official Razer warranty.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4326,7 +4326,7 @@
         "inventory": 21
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "8KHz Transceiver Dock + Extra Wireless Mouse Puck",
         "sku": "RAZ-ACC-2607-V2",
         "price": 3200000,
         "comparePrice": null,
@@ -4496,7 +4496,7 @@
       "https://bizweb.dktcdn.net/100/329/122/products/gia-do-2-man-hinh-hyperwork-t6-pro-dual-17-32-inch-04.jpg?v=1776138874100",
       "https://bizweb.dktcdn.net/100/329/122/products/gia-do-2-man-hinh-hyperwork-t6-pro-dual-17-32-inch-05.jpg?v=1776138866553"
     ],
-    "description": "HyperWork T6 Pro Dual Gas-Spring Monitor Arm (17-32 Inch) is a flagship 2026 desktop and mobile power/connectivity accessory engineered by HyperWork.\nNext-generation GaNPrime and Thunderbolt / USB-C Power Delivery circuits supply stable, high-wattage fast charging.\nReal-time thermal and power-distribution sensors protect connected MacBooks, workstations and peripherals.\nCNC-finished housing and compact footprint keep modern studio desks clean, organised and clutter-free.\nUniversal plug-and-play compatibility with macOS, Windows laptops, Thunderbolt docks and high-draw USB-C devices.\nBuilt to airline-safe and international safety certifications with official HyperWork warranty coverage.",
+    "description": "HyperWork T6 Pro Dual Gas-Spring Monitor Arm mounts two 17-inch to 32-inch computer monitors with up to 9kg load per arm.\nPrecision nitrogen gas-spring cylinders enable fingertip height, depth, tilt, and 180-degree swivel adjustment.\nSupports standard 75x75mm and 100x100mm VESA mounting plates for ultrawide IPS, MiniLED, and OLED PC displays.\nQuick-release VESA brackets and concealed internal cable routing channels keep dual-monitor workstation desks organized.\nIncludes both heavy-duty C-clamp and grommet thru-desk mounting hardware made from die-cast aluminum alloy.\nFrees desktop surface space for full-size mechanical keyboards and PC towers with official HyperWork warranty.",
     "variants": [
       {
         "name": "Standard Edition",
@@ -4506,7 +4506,7 @@
         "inventory": 26
       },
       {
-        "name": "Pro Studio Bundle (with 240W TB5 Cable)",
+        "name": "Dual Monitor Arm + Reinforced Glass-Desk Reinforcement Plate",
         "sku": "HYP-ACC-2612-V2",
         "price": 2000000,
         "comparePrice": null,

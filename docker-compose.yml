@@ -66,8 +66,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health >/dev/null 2>&1 || exit 1"]
       interval: 5s
       timeout: 5s
-      retries: 10
-      start_period: 15s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
     networks:
       - aevo-network
@@ -177,9 +177,12 @@ services:
       - INSTANCE_ID=es-node-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
       - PORT=9200
     depends_on:
       db:
+        condition: service_healthy
+      api:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9200/_cluster/health >/dev/null 2>&1 || exit 1"]

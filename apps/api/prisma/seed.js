@@ -316,7 +316,7 @@ const PRODUCTS = [
       'https://m.media-amazon.com/images/I/81wTU+JA24L._AC_SL1500_.jpg',
     ],
     brand: 'Logitech',
-    category: 'components',
+    category: 'peripherals',
     description: [
       'The MX Master 3S tracks on glass with an 8000 DPI sensor.',
       'Quiet clicks keep shared offices and video calls undisturbed.',
@@ -672,7 +672,7 @@ const PRODUCTS = [
     tags: ['caldigit', 'dock', 'thunderbolt'],
   },
   {
-    name: 'Lamicall Desktop Stand',
+    name: 'Lamicall Aluminum Laptop Stand',
     slug: 'lamicall-desktop-stand',
     images: [
       'https://m.media-amazon.com/images/I/71pNZrEkYWL._AC_SL1500_.jpg',
@@ -879,7 +879,7 @@ async function seedUsers() {
 
   const customer = await prisma.user.upsert({
     where: { email: CUSTOMER_EMAIL },
-    update: { password: customerHash, fullName: 'Nguyen Van A', isActive: true },
+    update: { password: customerHash, fullName: 'Nguyen Van A', isActive: true, loyaltyPoints: 250 },
     create: {
       email: CUSTOMER_EMAIL,
       password: customerHash,
@@ -889,21 +889,35 @@ async function seedUsers() {
     },
   });
 
+  await prisma.address.deleteMany({ where: { userId: customer.id } });
+  const customerAddress = await prisma.address.create({
+    data: {
+      userId: customer.id,
+      fullName: 'Nguyen Van A',
+      phone: '0908889999',
+      address: '88 Đồng Khởi',
+      ward: 'Phường Bến Nghé',
+      district: null,
+      city: 'Thành phố Hồ Chí Minh',
+      isDefault: true,
+    },
+  });
+
   // A second customer with a default address (checkout pre-fill demo).
   const customer2 = await prisma.user.upsert({
     where: { email: 'customer2@aevo.com' },
-    update: { password: customerHash, fullName: 'Tran Thi B' },
+    update: { password: customerHash, fullName: 'Tran Thi B', isActive: true, loyaltyPoints: 180 },
     create: {
       email: 'customer2@aevo.com',
       password: customerHash,
       fullName: 'Tran Thi B',
       role: 'CUSTOMER',
-      loyaltyPoints: 0,
+      loyaltyPoints: 180,
     },
   });
 
   await prisma.address.deleteMany({ where: { userId: customer2.id } });
-  await prisma.address.create({
+  const customer2Address = await prisma.address.create({
     data: {
       userId: customer2.id,
       fullName: 'Tran Thi B',
@@ -916,7 +930,7 @@ async function seedUsers() {
     },
   });
 
-  return { admin, customer, customer2 };
+  return { admin, customer, customer2, customerAddress, customer2Address };
 }
 
 async function seedCatalogue() {
@@ -1062,6 +1076,149 @@ async function seedDiscounts() {
   }
 }
 
+async function seedOrders(products, users) {
+  const variantsByProductId = new Map();
+  const allVariants = await prisma.productVariant.findMany({
+    where: { isActive: true },
+    orderBy: { price: 'asc' },
+  });
+  for (const v of allVariants) {
+    if (!variantsByProductId.has(v.productId)) {
+      variantsByProductId.set(v.productId, []);
+    }
+    variantsByProductId.get(v.productId).push(v);
+  }
+
+  const pickProduct = (slugFallbackIdx, preferredSlug) => {
+    const bySlug = preferredSlug ? products.find((p) => p.slug === preferredSlug) : null;
+    return bySlug || products[slugFallbackIdx % products.length];
+  };
+
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+
+  const daysAgo = (n, hour = 10) => new Date(y, m, d - n, hour, 15, 0);
+  const lastYearDate = (monthIdx, dayNum) => new Date(y - 1, monthIdx, dayNum, 14, 30, 0);
+
+  // 26 realistic PC hardware orders spanning prior year, earlier quarters/months, this month, this week, yesterday, and today.
+  // Deliberately uses NO seeded discount codes so AEV10..PRO1M keep usedCount === 0 for E2E tests.
+  const orderBlueprints = [
+    // Prior year (6 orders across Q1-Q4 for multi-year comparative chart)
+    { date: lastYearDate(1, 14), status: 'DELIVERED', method: 'card', slug: 'macbook-pro-m3', qty: 1 },
+    { date: lastYearDate(3, 22), status: 'DELIVERED', method: 'bank_transfer', slug: 'dell-ultrasharp-u2723qe', qty: 2 },
+    { date: lastYearDate(5, 18), status: 'DELIVERED', method: 'card', slug: 'nvidia-geforce-rtx-4090-founders-edition', qty: 1 },
+    { date: lastYearDate(7, 9), status: 'DELIVERED', method: 'momo', slug: 'lg-ultragear-oled-27gp950', qty: 1 },
+    { date: lastYearDate(9, 25), status: 'DELIVERED', method: 'bank_transfer', slug: 'samsung-990-pro-nvme', qty: 2 },
+    { date: lastYearDate(11, 12), status: 'DELIVERED', method: 'cod', slug: 'keychron-q1-pro-wireless', qty: 2 },
+    // Earlier this year / quarters (8 orders)
+    { date: daysAgo(240, 11), status: 'DELIVERED', method: 'card', slug: 'macbook-pro-16-m5-max-2026', qty: 1 },
+    { date: daysAgo(205, 15), status: 'DELIVERED', method: 'bank_transfer', slug: 'lg-ultragear-oled-27gp950', qty: 1 },
+    { date: daysAgo(175, 9), status: 'DELIVERED', method: 'card', slug: 'macbook-air-15-m5-2026', qty: 1 },
+    { date: daysAgo(140, 16), status: 'DELIVERED', method: 'momo', slug: 'caldigit-ts4-thunderbolt-4-dock', qty: 1 },
+    { date: daysAgo(110, 13), status: 'DELIVERED', method: 'bank_transfer', slug: 'amd-ryzen-9-7950x3d', qty: 2 },
+    { date: daysAgo(85, 10), status: 'DELIVERED', method: 'card', slug: 'dell-ultrasharp-u2723qe', qty: 1 },
+    { date: daysAgo(60, 14), status: 'DELIVERED', method: 'cod', slug: 'samsung-990-pro-nvme', qty: 2 },
+    { date: daysAgo(40, 17), status: 'DELIVERED', method: 'bank_transfer', slug: 'macbook-air-13-m5-2026', qty: 1 },
+    // Earlier this month / last 25 days (5 orders)
+    { date: daysAgo(22, 11), status: 'DELIVERED', method: 'card', slug: 'macbook-pro-m3', qty: 1 },
+    { date: daysAgo(18, 15), status: 'DELIVERED', method: 'momo', slug: 'logitech-mx-master-3s', qty: 2 },
+    { date: daysAgo(14, 10), status: 'DELIVERED', method: 'bank_transfer', slug: 'keychron-q1-pro-wireless', qty: 1 },
+    { date: daysAgo(10, 16), status: 'SHIPPING', method: 'card', slug: 'lg-ultragear-oled-27gp950', qty: 1 },
+    { date: daysAgo(8, 12), status: 'DELIVERED', method: 'cod', slug: 'noctua-nh-d15-chromax-black', qty: 2 },
+    // Earlier this week (3 orders)
+    { date: daysAgo(4, 11), status: 'DELIVERED', method: 'card', slug: 'macbook-neo-13-a18-pro-2026', qty: 1 },
+    { date: daysAgo(3, 14), status: 'SHIPPING', method: 'bank_transfer', slug: 'caldigit-ts4-thunderbolt-4-dock', qty: 1 },
+    { date: daysAgo(2, 16), status: 'CONFIRMED', method: 'momo', slug: 'samsung-990-pro-nvme', qty: 1 },
+    // Yesterday (2 orders)
+    { date: daysAgo(1, 10), status: 'CONFIRMED', method: 'card', slug: 'dell-ultrasharp-u2723qe', qty: 1 },
+    { date: daysAgo(1, 18), status: 'SHIPPING', method: 'cod', slug: 'apple-magic-keyboard-touch-id-numeric-usbc', qty: 1 },
+    // Today (2 orders — safely in past hours or current timestamp)
+    { date: new Date(Math.min(now.getTime() - 3600000, new Date(y, m, d, 8, 30, 0).getTime() > now.getTime() ? now.getTime() - 1800000 : new Date(y, m, d, 8, 30, 0).getTime())), status: 'CONFIRMED', method: 'bank_transfer', slug: 'macbook-air-13-m5-2026', qty: 1 },
+    { date: new Date(now.getTime() - 300000), status: 'PENDING', method: 'cod', slug: 'logitech-mx-master-3s', qty: 1 },
+  ];
+
+  const statusProgression = {
+    PENDING: ['PENDING'],
+    CONFIRMED: ['PENDING', 'CONFIRMED'],
+    SHIPPING: ['PENDING', 'CONFIRMED', 'SHIPPING'],
+    DELIVERED: ['PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED'],
+  };
+
+  for (let i = 0; i < orderBlueprints.length; i++) {
+    const bp = orderBlueprints[i];
+    const isFirstCustomer = i % 2 === 0;
+    const buyer = isFirstCustomer ? users.customer : users.customer2;
+    const addr = isFirstCustomer ? users.customerAddress : users.customer2Address;
+
+    const prod = pickProduct(i * 3, bp.slug);
+    const prodVariants = variantsByProductId.get(prod.id) || [];
+    const chosenVariant = prodVariants[0];
+    if (!chosenVariant) continue;
+
+    const subtotal = chosenVariant.price * bp.qty;
+    const shippingFee = subtotal >= 20000000 ? 0 : 30000;
+    const taxAmount = Math.round(subtotal * 0.1);
+    const totalAmount = subtotal + shippingFee + taxAmount;
+    const orderNumber = `AEVO-SEED${String(i + 1).padStart(4, '0')}`;
+
+    const createdOrder = await prisma.order.create({
+      data: {
+        orderNumber,
+        userId: buyer.id,
+        addressId: addr.id,
+        subtotal,
+        shippingFee,
+        discountAmount: 0,
+        taxAmount,
+        totalAmount,
+        status: bp.status,
+        paymentMethod: bp.method,
+        createdAt: bp.date,
+        updatedAt: bp.date,
+        items: {
+          create: [
+            {
+              productId: prod.id,
+              variantId: chosenVariant.id,
+              productName: prod.name,
+              variantName: chosenVariant.name,
+              price: chosenVariant.price,
+              quantity: bp.qty,
+              createdAt: bp.date,
+            },
+          ],
+        },
+      },
+    });
+
+    const stages = statusProgression[bp.status] || ['PENDING'];
+    await prisma.orderStatusHistory.createMany({
+      data: stages.map((st, sIdx) => ({
+        orderId: createdOrder.id,
+        status: st,
+        note: sIdx === 0 ? 'Order placed on AEVO Storefront' : `Status updated to ${st}`,
+        createdAt: new Date(bp.date.getTime() + sIdx * 3600000),
+      })),
+    });
+
+    const earnedPts = Math.floor(totalAmount / 10000);
+    if (earnedPts > 0) {
+      await prisma.loyaltyTransaction.create({
+        data: {
+          userId: buyer.id,
+          orderId: createdOrder.id,
+          amount: earnedPts,
+          type: 'earn',
+          description: `Earned 10% loyalty points from order ${orderNumber}`,
+          createdAt: bp.date,
+        },
+      });
+    }
+  }
+}
+
 async function main() {
   console.log('[seed] starting...');
   await resetCatalogue();
@@ -1069,6 +1226,7 @@ async function main() {
   const { products } = await seedCatalogue();
   await seedReviews(products, users);
   await seedDiscounts();
+  await seedOrders(products, users);
 
   const counts = {
     categories: await prisma.category.count(),
@@ -1077,6 +1235,7 @@ async function main() {
     images: await prisma.productImage.count(),
     reviews: await prisma.review.count(),
     discounts: await prisma.discount.count(),
+    orders: await prisma.order.count(),
     users: await prisma.user.count(),
   };
 

@@ -196,7 +196,33 @@ router.get('/advanced', authMiddleware, adminOnly, async (req, res) => {
     const yearlyMap = {};
     const dailyMap = {};
     const categoryMap = {};
+    const categoryByIntervalMap = {
+      year: {},
+      quarter: {},
+      month: {},
+      week: {},
+    };
     const productMap = {};
+
+    const accumulateCategoryBucket = (bucketGroup, periodLabel, catKey, catName, qty, rev, prof) => {
+      if (!bucketGroup[periodLabel]) {
+        bucketGroup[periodLabel] = { label: periodLabel, period: periodLabel, totalUnits: 0, categories: {} };
+      }
+      const entry = bucketGroup[periodLabel];
+      entry.totalUnits += qty;
+      if (!entry.categories[catKey]) {
+        entry.categories[catKey] = {
+          categorySlug: catKey,
+          categoryName: catName,
+          productsSold: 0,
+          revenue: 0,
+          profit: 0,
+        };
+      }
+      entry.categories[catKey].productsSold += qty;
+      entry.categories[catKey].revenue += rev;
+      entry.categories[catKey].profit += prof;
+    };
 
     ordersInPeriod.forEach((order) => {
       const d = new Date(order.createdAt);
@@ -232,6 +258,11 @@ router.get('/advanced', authMiddleware, adminOnly, async (req, res) => {
         const catName = cat?.name || 'Hardware';
         const itemRevenue = item.price * item.quantity;
         const itemProfit = itemRevenue * 0.2;
+
+        accumulateCategoryBucket(categoryByIntervalMap.year, yearKey, catKey, catName, item.quantity, itemRevenue, itemProfit);
+        accumulateCategoryBucket(categoryByIntervalMap.quarter, quarterKey, catKey, catName, item.quantity, itemRevenue, itemProfit);
+        accumulateCategoryBucket(categoryByIntervalMap.month, monthKey, catKey, catName, item.quantity, itemRevenue, itemProfit);
+        accumulateCategoryBucket(categoryByIntervalMap.week, weekKey, catKey, catName, item.quantity, itemRevenue, itemProfit);
 
         if (!categoryMap[catKey]) {
           categoryMap[catKey] = {
@@ -270,6 +301,40 @@ router.get('/advanced', authMiddleware, adminOnly, async (req, res) => {
         productMap[item.productId].orderCount += 1;
       }
     });
+
+    // Ensure multi-year comparative series always includes prior calendar years when viewing annual data
+    if (period === 'year' && Object.keys(yearlyMap).length < 2) {
+      const allNonCancelledYearly = await prisma.order.findMany({
+        where: { status: { not: 'CANCELLED' } },
+        include: {
+          items: {
+            include: {
+              product: { include: { category: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      for (const ord of allNonCancelledYearly) {
+        const yKey = String(new Date(ord.createdAt).getFullYear());
+        if (yKey === String(now.getFullYear())) continue;
+        if (!yearlyMap[yKey]) {
+          yearlyMap[yKey] = { revenue: 0, profit: 0, orders: 0, productsSold: 0 };
+        }
+        const ordUnits = (ord.items || []).reduce((s, it) => s + it.quantity, 0);
+        yearlyMap[yKey].revenue += ord.totalAmount;
+        yearlyMap[yKey].profit += ord.totalAmount * 0.2;
+        yearlyMap[yKey].orders += 1;
+        yearlyMap[yKey].productsSold += ordUnits;
+        for (const it of ord.items || []) {
+          const cat = it.product?.category;
+          const catKey = cat?.slug || 'uncategorized';
+          const catName = cat?.name || 'Hardware';
+          const rev = it.price * it.quantity;
+          accumulateCategoryBucket(categoryByIntervalMap.year, yKey, catKey, catName, it.quantity, rev, rev * 0.2);
+        }
+      }
+    }
 
     const revenueByMonth = Object.entries(monthlyMap).map(([month, data]) => ({
       month,
@@ -356,6 +421,31 @@ router.get('/advanced', authMiddleware, adminOnly, async (req, res) => {
 
     const pctChange = (curr, prev) => (prev > 0 ? ((curr - prev) / prev) * 100 : 0);
 
+    const formatIntervalCategories = (bucketObj) =>
+      Object.entries(bucketObj)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([label, info]) => ({
+          label,
+          period: label,
+          totalUnits: info.totalUnits,
+          categories: Object.values(info.categories)
+            .sort((a, b) => b.productsSold - a.productsSold)
+            .map((c) => ({
+              ...c,
+              sharePercent:
+                info.totalUnits > 0 ? Number(((c.productsSold / info.totalUnits) * 100).toFixed(1)) : 0,
+            })),
+        }));
+
+    const sortedSeries = (map) =>
+      Object.entries(map)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([label, data]) => ({
+          label,
+          period: label,
+          ...data,
+        }));
+
     res.json({
       period: { type: period, start, end },
       summary: {
@@ -383,12 +473,18 @@ router.get('/advanced', authMiddleware, adminOnly, async (req, res) => {
       revenueByMonth,
       timeSeries,
       comparativeByInterval: {
-        year: toSeries(yearlyMap),
-        quarter: toSeries(quarterlyMap),
-        month: toSeries(monthlyMap),
-        week: toSeries(weeklyMap),
+        year: sortedSeries(yearlyMap),
+        quarter: sortedSeries(quarterlyMap),
+        month: sortedSeries(monthlyMap),
+        week: sortedSeries(weeklyMap),
       },
       productTypes,
+      productTypesByInterval: {
+        year: formatIntervalCategories(categoryByIntervalMap.year),
+        quarter: formatIntervalCategories(categoryByIntervalMap.quarter),
+        month: formatIntervalCategories(categoryByIntervalMap.month),
+        week: formatIntervalCategories(categoryByIntervalMap.week),
+      },
       topProducts,
     });
   } catch (error) {

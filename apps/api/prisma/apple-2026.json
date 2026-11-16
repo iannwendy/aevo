@@ -234,7 +234,7 @@
     ]
   },
   {
-    "name": "Apple 240W USB-C Woven Charge Cable (2m) & Pro Display Nano-texture Kit",
+    "name": "Apple Thunderbolt 5 & USB4 Pro Braided Workstation Cable Kit",
     "slug": "apple-240w-usbc-woven-cable-mac-kit",
     "brand": "Apple",
     "category": "accessories",
@@ -246,25 +246,25 @@
       "https://macone.vn/wp-content/uploads/2022/01/MLYV3_AV1.jpeg",
       "https://macone.vn/wp-content/uploads/2023/04/MJ1M2.jpeg"
     ],
-    "description": "Official Apple 2-meter woven USB-C cable engineered for up to 240W USB Power Delivery 3.1 on MacBook Pro 16-inch M5 Max and Mac workstations.\nTransfers data at USB 2.0 rates while delivering sustained high-wattage charging between Studio Display, power adapters, and MacBooks.\nWoven textile jacket prevents tangling on studio desks and reinforces strain relief at both anodized USB-C connectors.\nOptional bundle includes the official Apple Polishing Cloth made with soft, non-abrasive material safe for Nano-texture XDR glass.\nCompatible with every USB-C MacBook Air, MacBook Pro, MacBook Neo, Mac mini, Mac Studio, and Studio Display.\nTested to Apple reliability standards for continuous daily workstation docking and travel.",
+    "description": "Official Apple braided Thunderbolt 5 and USB4 Pro workstation interconnect cable engineered for up to 120Gbps DisplayPort 2.1 bandwidth.\nConnects MacBook Pro M5 Max, Mac Studio, and Mac Pro workstations directly to Studio Display XDR, PCIe expansion chassis, and NVMe RAID arrays.\nPrecision braided jacket prevents tangling on engineering desks and reinforces strain relief at both anodized Type-C connectors.\nSupports daisy-chaining up to six Thunderbolt 5 / 4 desktop peripherals, 10GbE adapters, and external studio displays from a single host port.\nBackwards compatible with Thunderbolt 4, Thunderbolt 3, and USB4 Gen 3x2 computer interfaces across macOS and Windows workstations.\nTested to Apple workstation signal-integrity standards for continuous sustained PCIe data transfers.",
     "variants": [
       {
-        "name": "240W USB-C Charge Cable (2m Woven — MU2G3) + Apple Nano-texture Polishing Cloth",
-        "sku": "APL-240W-CLOTH-KIT",
+        "name": "1.8m Thunderbolt 5 Pro Braided Cable (120Gbps)",
+        "sku": "APL-TB5-18M-PRO",
         "price": 1690000,
         "comparePrice": 1890000,
         "inventory": 95
       },
       {
-        "name": "2× 240W USB-C Charge Cable (2m Woven) Dual Workstation Pack",
-        "sku": "APL-240W-2PK",
+        "name": "2× 2.0m USB4 Pro Workstation Data Cable Pack",
+        "sku": "APL-USB4-2PK",
         "price": 1990000,
         "comparePrice": 2290000,
         "inventory": 80
       },
       {
-        "name": "240W USB-C Cable (2m) + Apple World Travel Adapter Kit for Mac",
-        "sku": "APL-240W-TRAVEL-PRO",
+        "name": "3.0m Thunderbolt 5 Pro Active Studio Display Cable",
+        "sku": "APL-TB5-30M-PRO",
         "price": 2690000,
         "comparePrice": null,
         "inventory": 40
@@ -273,7 +273,7 @@
     "tags": [
       "apple",
       "cable",
-      "usbc",
+      "thunderbolt",
       "2026",
       "accessories"
     ]
