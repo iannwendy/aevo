@@ -1,5 +1,4 @@
 import './globals.css';
-import { Inter } from 'next/font/google';
 import { cookies } from 'next/headers';
 import { I18nProvider } from '../lib/i18n';
 import {
@@ -16,7 +15,6 @@ const AiAssistantWidget = dynamic(() => import('../components/ai/AiAssistantWidg
   ssr: false,
 });
 
-const inter = Inter({ subsets: ['latin', 'vietnamese'] });
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || process.env.CLIENT_URL || 'http://localhost:3000';
 
@@ -66,7 +64,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://images.unsplash.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://macone.vn" crossOrigin="anonymous" />
       </head>
-      <body className={inter.className}>
+      <body className="font-sans antialiased">
         <ThemeProvider>
           <I18nProvider initialLocale={locale}>
             <PageTransition>{children}</PageTransition>

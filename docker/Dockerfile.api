@@ -13,6 +13,8 @@ COPY . .
 
 RUN chmod +x /app/docker-entrypoint.sh
 
+ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+
 EXPOSE 3001
 
 CMD ["sh", "/app/docker-entrypoint.sh"]
