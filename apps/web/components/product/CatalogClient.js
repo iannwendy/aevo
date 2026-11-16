@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import ProductCard from './ProductCard';
+import ProductSkeleton from './ProductSkeleton';
 import Pagination from './Pagination';
 import { productsApi, categoriesApi, aiApi } from '../../lib/api';
 import { FALLBACK_PRODUCT_IMAGE, formatPrice, handleImageError } from '../../lib/utils';
@@ -399,12 +400,28 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder={t('catalog.searchPlaceholder')}
             data-testid={`${idPrefix}-filter-search`}
-            className="w-full h-11 pl-9 pr-16 rounded-xl border border-border bg-surface text-small text-ink placeholder:text-secondary focus-ring"
+            className="w-full h-11 pl-9 pr-20 rounded-xl border border-border bg-surface text-small text-ink placeholder:text-secondary focus-ring"
           />
           <Search
             size={15}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-secondary"
           />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('');
+                if (currentFilters.search) {
+                  applyFilterUpdate({ search: '' });
+                }
+              }}
+              aria-label="Clear search"
+              data-testid={`${idPrefix}-filter-search-clear`}
+              className="absolute right-12 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full inline-flex items-center justify-center text-secondary hover:text-ink hover:bg-canvas transition-gpu duration-150 active:scale-90 animate-scale-in"
+            >
+              <X size={12} />
+            </button>
+          )}
           <button
             type="submit"
             data-testid={`${idPrefix}-filter-search-submit`}
@@ -899,19 +916,25 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
 
                 {/* Grid / List View Mode Toggle */}
                 <div
-                  className="inline-flex items-center rounded-xl border border-border bg-canvas p-1"
+                  className="relative inline-grid grid-cols-2 rounded-xl border border-border bg-canvas p-1"
                   role="group"
                   aria-label="View mode"
                 >
+                  <span
+                    aria-hidden="true"
+                    data-testid="view-mode-sliding-pill"
+                    className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-lg bg-surface shadow-sm transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{
+                      transform: `translate3d(${viewMode === 'list' ? '100%' : '0%'}, 0, 0)`,
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() => setViewMode('grid')}
                     data-testid="view-mode-grid"
                     aria-label="Grid view"
-                    className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
-                      viewMode === 'grid'
-                        ? 'bg-surface text-ink shadow-sm'
-                        : 'text-secondary hover:text-ink'
+                    className={`relative z-10 p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 inline-flex items-center justify-center ${
+                      viewMode === 'grid' ? 'text-ink' : 'text-secondary hover:text-ink'
                     }`}
                   >
                     <LayoutGrid size={16} />
@@ -921,10 +944,8 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                     onClick={() => setViewMode('list')}
                     data-testid="view-mode-list"
                     aria-label="List view"
-                    className={`p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 ${
-                      viewMode === 'list'
-                        ? 'bg-surface text-ink shadow-sm'
-                        : 'text-secondary hover:text-ink'
+                    className={`relative z-10 p-1.5 rounded-lg transition-gpu duration-200 active:scale-95 inline-flex items-center justify-center ${
+                      viewMode === 'list' ? 'text-ink' : 'text-secondary hover:text-ink'
                     }`}
                   >
                     <ListIcon size={16} />
@@ -1038,14 +1059,10 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
 
             {/* Products Grid / List */}
             {loading ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <div
-                    key={n}
-                    className="h-80 rounded-2xl bg-surface border border-border animate-pulse"
-                  />
-                ))}
-              </div>
+              <ProductSkeleton
+                count={6}
+                columnsClass="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6"
+              />
             ) : products.length === 0 ? (
               <div
                 data-testid="catalog-empty-state"

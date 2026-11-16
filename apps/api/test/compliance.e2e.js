@@ -374,6 +374,39 @@ async function main() {
         return 'Header/Theme/Language motion primitives verified';
       }
     );
+
+    await runTest(
+      'COMP-13',
+      'ProductSkeleton & useScrollReveal provide CLS=0 GPU shimmer cards and IntersectionObserver reveal',
+      async () => {
+        const skelPath = path.join(WEB_DIR, 'components/product/ProductSkeleton.js');
+        const revealPath = path.join(WEB_DIR, 'lib/use-scroll-reveal.js');
+        assert.equal(fs.existsSync(skelPath), true, 'Missing ProductSkeleton.js');
+        assert.equal(fs.existsSync(revealPath), true, 'Missing use-scroll-reveal.js');
+
+        const skelSrc = fs.readFileSync(skelPath, 'utf8');
+        const revealSrc = fs.readFileSync(revealPath, 'utf8');
+        assert.ok(skelSrc.includes('aevo-skeleton-shimmer'));
+        assert.ok(revealSrc.includes('IntersectionObserver') && revealSrc.includes('prefers-reduced-motion'));
+        return 'ProductSkeleton & useScrollReveal verified';
+      }
+    );
+
+    await runTest(
+      'COMP-14',
+      'HomeClient & CatalogClient wire Hero Liquid Glass glare, scroll reveal, ProductSkeleton, sliding view-mode pill & search clear',
+      async () => {
+        const homeSrc = fs.readFileSync(path.join(WEB_DIR, 'components/home/HomeClient.js'), 'utf8');
+        const catalogSrc = fs.readFileSync(path.join(WEB_DIR, 'components/product/CatalogClient.js'), 'utf8');
+
+        assert.ok(homeSrc.includes('aevo-glass-glare') && homeSrc.includes('ProductSkeleton'));
+        assert.ok(homeSrc.includes('useScrollReveal'));
+        assert.ok(catalogSrc.includes('data-testid="view-mode-sliding-pill"'));
+        assert.ok(catalogSrc.includes('ProductSkeleton'));
+        assert.ok(catalogSrc.includes('filter-search-clear'));
+        return 'HomeClient & CatalogClient motion upgrades verified';
+      }
+    );
   } finally {
     await prisma.$disconnect();
   }

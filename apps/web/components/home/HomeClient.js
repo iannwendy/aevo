@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState, useCallback, startTransition } from 'react';
+import { useEffect, useState, useCallback, useRef, startTransition } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Sparkles, Award, Layers } from 'lucide-react';
 import ProductCard from '../product/ProductCard';
+import ProductSkeleton from '../product/ProductSkeleton';
 import Pagination from '../product/Pagination';
 import { productsApi, categoriesApi } from '../../lib/api';
 import { handleImageError } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
+import { useScrollReveal } from '../../lib/use-scroll-reveal';
 
 const FEATURED_CATEGORY_SLUGS = [
   {
@@ -75,6 +77,36 @@ export default function HomeClient({ initialData }) {
 
   const [loadingMain, setLoadingMain] = useState(!initialData);
   const [error, setError] = useState(null);
+  const heroCardRef = useRef(null);
+  const glareRafRef = useRef(null);
+
+  const newArrivalsReveal = useScrollReveal();
+  const bestSellersReveal = useScrollReveal();
+  const categoriesReveal = useScrollReveal();
+
+  const handleHeroPointerMove = useCallback((e) => {
+    const card = heroCardRef.current;
+    if (!card || glareRafRef.current) return;
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    glareRafRef.current = window.requestAnimationFrame(() => {
+      glareRafRef.current = null;
+      if (!heroCardRef.current) return;
+      const rect = heroCardRef.current.getBoundingClientRect();
+      const xPct = Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100);
+      const yPct = Math.round(((clientY - rect.top) / Math.max(1, rect.height)) * 100);
+      heroCardRef.current.style.setProperty('--glare-x', `${xPct}%`);
+      heroCardRef.current.style.setProperty('--glare-y', `${yPct}%`);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (glareRafRef.current) {
+        window.cancelAnimationFrame(glareRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -247,49 +279,49 @@ export default function HomeClient({ initialData }) {
               <div className="mt-7 pt-6 border-t border-border/70 flex flex-wrap items-center gap-2 animate-slide-up stagger-3">
                 <Link
                   href="/products?category=laptops&brand=Apple&tag=m5"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    MacBook Pro M5 / M5 Max
                 </Link>
                 <Link
                   href="/products?category=laptops&brand=Apple&tag=macbook-air"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    MacBook Air M5
                 </Link>
                 <Link
                   href="/products?category=laptops&brand=Apple&tag=macbook-neo"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    MacBook Neo A18 Pro
                 </Link>
                 <Link
                   href="/products?category=components&brand=Apple"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    Mac Studio & Mac mini M5
                 </Link>
                 <Link
                   href="/products?category=monitors&brand=Apple"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    Studio Display XDR
                 </Link>
                 <Link
                   href="/products?category=peripherals&brand=Apple"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    Magic Keyboards & Mice
                 </Link>
                 <Link
                   href="/products?category=storage&brand=Apple"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    Mac SSD & RAID
                 </Link>
                 <Link
                   href="/products?category=accessories&brand=Apple"
-                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-surface border border-border text-caption font-medium text-ink hover:border-ink hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-gpu duration-200"
                 >
                    MagSafe & TB5
                 </Link>
@@ -297,7 +329,15 @@ export default function HomeClient({ initialData }) {
             </div>
 
             <div className="lg:col-span-5 animate-scale-in stagger-2">
-              <div className="group relative flex flex-col justify-between rounded-2xl overflow-hidden border border-border bg-white p-4 sm:p-6 shadow-sm transition-colors duration-500 hover:shadow-xl hover:border-ink/30">
+              <div
+                ref={heroCardRef}
+                onPointerMove={handleHeroPointerMove}
+                className="group relative flex flex-col justify-between rounded-2xl overflow-hidden border border-border bg-white p-4 sm:p-6 shadow-sm transition-gpu duration-300 hover:-translate-y-1 hover:shadow-xl hover:border-ink/30"
+              >
+                <div
+                  aria-hidden="true"
+                  className="aevo-glass-glare absolute inset-0 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                />
                 <div className="relative w-full h-[220px] sm:h-[270px] lg:h-[290px] flex items-center justify-center overflow-hidden rounded-xl bg-white">
                   <img
                     src="https://macone.vn/wp-content/uploads/2025/09/MacBook_Pro_14-in_M5_Pro_Space_Black_PDP_Image_Position_1__VN-VI-768x768.jpg"
@@ -311,7 +351,7 @@ export default function HomeClient({ initialData }) {
                     className="w-full h-full object-contain scale-[1.28] sm:scale-[1.22] transition-transform duration-500 ease-out group-hover:scale-[1.34]"
                   />
                 </div>
-                <div className="relative z-10 mt-3 sm:mt-4 bg-surface/95 backdrop-blur-md border border-border rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm animate-float">
+                <div className="relative z-10 mt-3 sm:mt-4 bg-surface/95 backdrop-blur-md border border-border/80 rounded-xl p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm animate-float">
                   <div className="min-w-0">
                     <span className="text-[11px] font-mono uppercase tracking-wider text-secondary block">
                       {t('home.featuredSystem')}
@@ -344,9 +384,10 @@ export default function HomeClient({ initialData }) {
 
       {/* New Arrivals Section */}
       <section
+        ref={newArrivalsReveal.ref}
         id="new-arrivals"
         data-testid="new-arrivals-section"
-        className="section-py section-contain border-t border-border"
+        className={`section-py section-contain border-t border-border ${newArrivalsReveal.revealClass}`}
       >
         <div className="container-main">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
@@ -367,14 +408,7 @@ export default function HomeClient({ initialData }) {
           </div>
 
           {loadingMain && newArrivalsPaged.items.length === 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {[1, 2, 3, 4].map((n) => (
-                <div
-                  key={n}
-                  className="h-80 rounded-2xl bg-surface border border-border animate-pulse"
-                />
-              ))}
-            </div>
+            <ProductSkeleton count={4} columnsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" />
           ) : (
             <>
               <div
@@ -400,9 +434,10 @@ export default function HomeClient({ initialData }) {
 
       {/* Best Sellers Section */}
       <section
+        ref={bestSellersReveal.ref}
         id="best-sellers"
         data-testid="best-sellers-section"
-        className="section-py section-contain border-t border-border bg-surface/40"
+        className={`section-py section-contain border-t border-border bg-surface/40 ${bestSellersReveal.revealClass}`}
       >
         <div className="container-main">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
@@ -423,14 +458,7 @@ export default function HomeClient({ initialData }) {
           </div>
 
           {loadingMain && bestSellersPaged.items.length === 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {[1, 2, 3, 4].map((n) => (
-                <div
-                  key={n}
-                  className="h-80 rounded-2xl bg-surface border border-border animate-pulse"
-                />
-              ))}
-            </div>
+            <ProductSkeleton count={4} columnsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" />
           ) : (
             <>
               <div
@@ -456,9 +484,10 @@ export default function HomeClient({ initialData }) {
 
       {/* Category Cards Directory */}
       <section
+        ref={categoriesReveal.ref}
         id="categories"
         data-testid="categories-section"
-        className="section-py section-contain border-t border-border"
+        className={`section-py section-contain border-t border-border ${categoriesReveal.revealClass}`}
       >
         <div className="container-main">
           <div className="mb-8">
@@ -555,14 +584,7 @@ export default function HomeClient({ initialData }) {
               </div>
 
               {sectionState.loading ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[1, 2, 3, 4].map((n) => (
-                    <div
-                      key={n}
-                      className="h-80 rounded-2xl bg-surface border border-border animate-pulse"
-                    />
-                  ))}
-                </div>
+                <ProductSkeleton count={4} columnsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" />
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
