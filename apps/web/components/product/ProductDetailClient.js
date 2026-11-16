@@ -563,7 +563,7 @@ export default function ProductDetailClient({
                 type="button"
                 onClick={() => setLightboxOpen(true)}
                 data-testid="product-lightbox-trigger"
-                aria-label="Inspect full-screen image"
+                aria-label={t('productDetail.inspectImageAria')}
                 className="absolute top-3.5 right-3.5 z-10 w-9 h-9 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-xs hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-200 flex items-center justify-center"
               >
                 <Maximize2 size={15} />
@@ -1379,7 +1379,7 @@ export default function ProductDetailClient({
                 type="button"
                 onClick={() => setLightboxOpen(false)}
                 data-testid="product-lightbox-close"
-                aria-label="Close image preview"
+                aria-label={t('productDetail.closePreviewAria')}
                 className="w-9 h-9 rounded-full bg-canvas border border-border text-ink hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center shrink-0"
               >
                 <X size={16} />
@@ -1399,7 +1399,7 @@ export default function ProductDetailClient({
                   <button
                     type="button"
                     onClick={handlePrevImage}
-                    aria-label="Previous preview image"
+                    aria-label={t('productDetail.prevPreviewAria')}
                     className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center"
                   >
                     <ChevronLeft size={18} />
@@ -1407,7 +1407,7 @@ export default function ProductDetailClient({
                   <button
                     type="button"
                     onClick={handleNextImage}
-                    aria-label="Next preview image"
+                    aria-label={t('productDetail.nextPreviewAria')}
                     className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-surface/90 backdrop-blur-md border border-border text-ink shadow-md hover:bg-primary hover:text-primary-foreground active:scale-95 transition-gpu duration-150 flex items-center justify-center"
                   >
                     <ChevronRight size={18} />

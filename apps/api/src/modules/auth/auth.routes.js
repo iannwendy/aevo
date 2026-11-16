@@ -577,6 +577,25 @@ router.get('/google', (req, res) => {
       error: 'Google login is not configured on this server',
     });
   }
+  if (req.query?.intent === 'link' && req.cookies?.token) {
+    try {
+      const decoded = jwt.verify(req.cookies.token, JWT_SECRET);
+      if (decoded?.id) {
+        const linkToken = jwt.sign({ linkUserId: decoded.id }, JWT_SECRET, {
+          expiresIn: '10m',
+        });
+        res.cookie('oauth_link_token', linkToken, {
+          httpOnly: true,
+          sameSite: 'lax',
+          maxAge: 10 * 60 * 1000,
+        });
+      }
+    } catch {
+      res.clearCookie('oauth_link_token');
+    }
+  } else {
+    res.clearCookie('oauth_link_token');
+  }
   return passport.authenticate('google', { scope: ['email', 'profile'] })(req, res);
 });
 
@@ -585,6 +604,7 @@ router.get('/google/callback', (req, res, next) => {
     return res.status(503).json({ error: 'Google login is not configured on this server' });
   }
   return passport.authenticate('google', { session: false }, (err, user) => {
+    res.clearCookie('oauth_link_token');
     // Passport funnels every expected failure here instead of raising:
     //   - no user: consent denied, or the state nonce did not match;
     //   - err: bad/expired/reused code (TokenError 400), provider refusing

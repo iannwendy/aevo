@@ -1,4 +1,5 @@
 const passport = require('passport');
+const jwt = require('jsonwebtoken');
 const { Strategy: GoogleStrategy } = require('passport-google-oauth20');
 const { Strategy: FacebookStrategy } = require('passport-facebook');
 const prisma = require('../utils/prisma');
@@ -35,7 +36,7 @@ const isFacebookConfigured = Boolean(FACEBOOK_APP_ID && FACEBOOK_APP_SECRET);
  *    registered with a password.
  * 3. Otherwise create a new CUSTOMER with a null password.
  */
-async function upsertOAuthUser({ provider, providerId, email, fullName }) {
+async function upsertOAuthUser({ provider, providerId, email, fullName, linkUserId = null }) {
   const normalizedEmail = email ? email.trim().toLowerCase() : null;
 
   const existingLink = await prisma.oAuthAccount.findUnique({
@@ -45,6 +46,16 @@ async function upsertOAuthUser({ provider, providerId, email, fullName }) {
 
   if (existingLink) {
     return existingLink.user;
+  }
+
+  if (linkUserId) {
+    const linkedTarget = await prisma.user.findUnique({ where: { id: linkUserId } });
+    if (linkedTarget && linkedTarget.isActive) {
+      await prisma.oAuthAccount.create({
+        data: { provider, providerId, userId: linkedTarget.id },
+      });
+      return linkedTarget;
+    }
   }
 
   let user = normalizedEmail
@@ -84,9 +95,20 @@ if (isGoogleConfigured) {
         clientID: GOOGLE_CLIENT_ID,
         clientSecret: GOOGLE_CLIENT_SECRET,
         callbackURL: `${API_URL}/api/auth/google/callback`,
+        passReqToCallback: true,
       },
-      async (accessToken, refreshToken, profile, done) => {
+      async (req, accessToken, refreshToken, profile, done) => {
         try {
+          let linkUserId = null;
+          const rawLinkToken = req?.cookies?.oauth_link_token;
+          if (rawLinkToken) {
+            try {
+              const decoded = jwt.verify(rawLinkToken, JWT_SECRET);
+              if (decoded?.linkUserId) linkUserId = decoded.linkUserId;
+            } catch {
+              linkUserId = null;
+            }
+          }
           const email =
             (profile.emails && profile.emails[0] && profile.emails[0].value) || null;
           const user = await upsertOAuthUser({
@@ -94,6 +116,7 @@ if (isGoogleConfigured) {
             providerId: profile.id,
             email,
             fullName: profile.displayName,
+            linkUserId,
           });
           done(null, user);
         } catch (err) {

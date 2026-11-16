@@ -15,6 +15,14 @@ const {
   computeSentimentSummary,
 } = require('../../utils/sentiment');
 
+function hasAtLeastFiveLines(text) {
+  const nonEmptyLines = String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return nonEmptyLines.length >= 5;
+}
+
 function computeReviewStats(reviews = []) {
   const ratings = reviews.filter((r) => typeof r.rating === 'number' && r.rating >= 1 && r.rating <= 5);
   const avg = ratings.length
@@ -282,6 +290,15 @@ async function listProductsHandler(req, res) {
         .map(formatProductListItem)
         .filter((item) => item.averageRating >= parsedMinRating);
       const total = formattedAll.length;
+      if (total === 0 && searchQuery.length >= 2) {
+        const esFallback = await searchProductsWithElasticsearch({
+          ...req.query,
+          fuzzy: 'true',
+        });
+        if (esFallback?.products?.length > 0) {
+          return res.json(esFallback);
+        }
+      }
       const skip = (pageNum - 1) * limitNum;
       const paged = formattedAll.slice(skip, skip + limitNum);
 
@@ -644,6 +661,15 @@ async function updateVariantInventoryOrFields(req, res) {
       return res.status(400).json({ error: 'Variant price must be a non-negative number' });
     }
 
+    if (isActive !== undefined && Boolean(isActive) === false && existing.isActive) {
+      const activeCount = await prisma.productVariant.count({
+        where: { productId: existing.productId, isActive: true },
+      });
+      if (activeCount <= 2) {
+        return res.status(400).json({ error: 'Each product must keep at least 2 active variants' });
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const variant = await tx.productVariant.update({
         where: { id: variantId },
@@ -777,7 +803,7 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
       if (variants.length > 50) {
         return res.status(400).json({ error: 'Maximum of 50 variants allowed per product' });
       }
-      if (variants.length > 0 && variants.length < 2) {
+      if (variants.length < 2) {
         return res.status(400).json({ error: 'A product must have at least 2 variants' });
       }
       for (const v of variants) {
@@ -795,7 +821,7 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
       if (images.length > 20) {
         return res.status(400).json({ error: 'Maximum of 20 images allowed per product' });
       }
-      if (images.length > 0 && images.length < 3) {
+      if (images.length < 3) {
         return res.status(400).json({ error: 'A product must have at least 3 illustrative images' });
       }
       for (const img of images) {
@@ -804,6 +830,12 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
           return res.status(400).json({ error: 'Invalid or unsafe image URL' });
         }
       }
+    }
+
+    if (!hasAtLeastFiveLines(description)) {
+      return res
+        .status(400)
+        .json({ error: 'Product description must contain at least 5 non-empty lines' });
     }
 
     const minPrice = variants?.length
@@ -947,8 +979,9 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       if (variants.length > 50) {
         return res.status(400).json({ error: 'Maximum of 50 variants allowed per product' });
       }
-      if (variants.length > 0 && variants.length < 2) {
-        return res.status(400).json({ error: 'A product must have at least 2 variants' });
+      const activeVariantsInPayload = variants.filter((v) => v?.isActive !== false);
+      if (variants.length < 2 || activeVariantsInPayload.length < 2) {
+        return res.status(400).json({ error: 'A product must have at least 2 active variants' });
       }
       for (const v of variants) {
         if (v?.price !== undefined && (!Number.isFinite(Number(v.price)) || Number(v.price) < 0)) {
@@ -964,7 +997,7 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       if (images.length > 20) {
         return res.status(400).json({ error: 'Maximum of 20 images allowed per product' });
       }
-      if (images.length > 0 && images.length < 3) {
+      if (images.length < 3) {
         return res.status(400).json({ error: 'A product must have at least 3 illustrative images' });
       }
       for (const img of images) {
@@ -973,6 +1006,12 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
           return res.status(400).json({ error: 'Invalid or unsafe image URL' });
         }
       }
+    }
+
+    if (description !== undefined && !hasAtLeastFiveLines(description)) {
+      return res
+        .status(400)
+        .json({ error: 'Product description must contain at least 5 non-empty lines' });
     }
 
     const data = {};

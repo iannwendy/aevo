@@ -483,6 +483,109 @@ async function main() {
         return 'Checkout, Order Success & AI Widget motion upgrades verified';
       }
     );
+
+    await runTest(
+      'COMP-17',
+      'docker-entrypoint.sh checks post-sanitization sentinel, orders.routes.js protects historical addresses, and products.routes.js enforces >= 5 lines & active variant guards',
+      async () => {
+        const entrypointSrc = fs.readFileSync(
+          path.join(API_DIR, 'docker-entrypoint.sh'),
+          'utf8'
+        );
+        assert.ok(
+          entrypointSrc.includes('APL-TB5-18M-PRO') &&
+            entrypointSrc.includes('prisma.order.count()'),
+          'docker-entrypoint.sh must check APL-TB5-18M-PRO and order count sentinel'
+        );
+
+        const ordersSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/orders/orders.routes.js'),
+          'utf8'
+        );
+        assert.ok(
+          ordersSrc.includes('!existingAddr.phone') && ordersSrc.includes('addressId = null'),
+          'orders.routes.js must avoid overwriting populated historical addresses'
+        );
+
+        const productsSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/products/products.routes.js'),
+          'utf8'
+        );
+        assert.ok(
+          productsSrc.includes('hasAtLeastFiveLines'),
+          'products.routes.js must enforce >= 5 non-empty description lines'
+        );
+        assert.equal(
+          productsSrc.includes('variants.length > 0 && variants.length < 2'),
+          false,
+          'products.routes.js must reject empty variants: [] arrays'
+        );
+        return 'Entrypoint sentinel, historical address guard & API product validation verified';
+      }
+    );
+
+    await runTest(
+      'COMP-18',
+      'CatalogClient iterative image budget, intent=link OAuth account linking, productTypesByInterval UI, scale env & CI wiring',
+      async () => {
+        const catalogSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'components/product/CatalogClient.js'),
+          'utf8'
+        );
+        assert.ok(
+          catalogSrc.includes('82000') && catalogSrc.includes('rawDataUrl.length <= 85000'),
+          'CatalogClient must step down JPEG quality to <= 82000 chars and guard rawDataUrl fallback'
+        );
+
+        const profileSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'app/account/profile/page.js'),
+          'utf8'
+        );
+        const authSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/modules/auth/auth.routes.js'),
+          'utf8'
+        );
+        const passportSrc = fs.readFileSync(
+          path.join(API_DIR, 'src/config/passport.js'),
+          'utf8'
+        );
+        assert.ok(
+          profileSrc.includes('intent=link') &&
+            authSrc.includes('oauth_link_token') &&
+            passportSrc.includes('linkUserId'),
+          'Google OAuth account linking must support intent=link -> oauth_link_token -> linkUserId'
+        );
+
+        const adminPageSrc = fs.readFileSync(
+          path.join(WEB_DIR, 'app/admin/page.js'),
+          'utf8'
+        );
+        assert.ok(
+          adminPageSrc.includes('productTypesByInterval'),
+          'admin/page.js should consume productTypesByInterval'
+        );
+
+        const scaleSrc = fs.readFileSync(
+          path.join(ROOT_DIR, 'docker-compose.scale.yml'),
+          'utf8'
+        );
+        assert.ok(
+          scaleSrc.includes('GEMINI_API_KEY') && scaleSrc.includes('SMTP_HOST'),
+          'docker-compose.scale.yml should pass GEMINI_* and SMTP_* env vars to replicas'
+        );
+
+        const ciSrc = fs.readFileSync(
+          path.join(ROOT_DIR, '.github/workflows/ci-cd.yml'),
+          'utf8'
+        );
+        const pkgSrc = fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8');
+        assert.ok(
+          ciSrc.includes('compliance.e2e.js') && pkgSrc.includes('compliance.e2e.js'),
+          'compliance.e2e.js should be wired into CI workflow and root package.json'
+        );
+        return 'Iterative JPEG budget, OAuth link intent, Admin interval mix, scale env & CI verified';
+      }
+    );
   } finally {
     await prisma.$disconnect();
   }

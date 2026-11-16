@@ -307,7 +307,7 @@ function ProfileView() {
               </p>
             </div>
             <a
-              href={GOOGLE_AUTH_URL}
+              href={`${GOOGLE_AUTH_URL}?intent=link`}
               className="text-small font-medium hover:underline underline-offset-4 focus-ring rounded"
             >
               {t('profile.linkGoogle')}

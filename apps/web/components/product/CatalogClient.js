@@ -349,7 +349,12 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.74);
+          let quality = 0.76;
+          let compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          while (compressedDataUrl.length > 82000 && quality > 0.35) {
+            quality = Number((quality - 0.12).toFixed(2));
+            compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          }
           runVisualSearch({
             imageBase64: compressedDataUrl,
             fileName: file.name,
@@ -357,7 +362,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
           });
         } catch {
           runVisualSearch({
-            imageBase64: rawDataUrl,
+            imageBase64: rawDataUrl.length <= 85000 ? rawDataUrl : undefined,
             fileName: file.name,
             previewUrl: rawDataUrl,
           });
@@ -365,7 +370,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
       };
       img.onerror = () => {
         runVisualSearch({
-          imageBase64: rawDataUrl,
+          imageBase64: rawDataUrl.length <= 85000 ? rawDataUrl : undefined,
           fileName: file.name,
           previewUrl: rawDataUrl,
         });
@@ -415,7 +420,7 @@ export default function CatalogClient({ initialData, initialQuery = {} }) {
                   applyFilterUpdate({ search: '' });
                 }
               }}
-              aria-label="Clear search"
+              aria-label={t('catalog.clearSearchAria')}
               data-testid={`${idPrefix}-filter-search-clear`}
               className="absolute right-12 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full inline-flex items-center justify-center text-secondary hover:text-ink hover:bg-canvas transition-gpu duration-150 active:scale-90 animate-scale-in"
             >

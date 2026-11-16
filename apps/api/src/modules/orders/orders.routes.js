@@ -492,20 +492,28 @@ router.post(
             where: { id: requestedAddressId, userId: targetUserId },
           });
           if (existingAddr) {
-            addressId = existingAddr.id;
             const nextPhone = String(shippingAddress.phone || '').trim();
             const nextFullName = String(shippingAddress.fullName || '').trim();
-            if (
+            if (!existingAddr.phone) {
+              // Newly registered profile address with blank phone: backfill in place
+              addressId = existingAddr.id;
+              if (nextPhone || (nextFullName && existingAddr.fullName !== nextFullName)) {
+                await tx.address.update({
+                  where: { id: existingAddr.id },
+                  data: {
+                    ...(nextPhone && { phone: nextPhone }),
+                    ...(nextFullName && { fullName: nextFullName }),
+                  },
+                });
+              }
+            } else if (
               (nextPhone && existingAddr.phone !== nextPhone) ||
               (nextFullName && existingAddr.fullName !== nextFullName)
             ) {
-              await tx.address.update({
-                where: { id: existingAddr.id },
-                data: {
-                  ...(nextPhone && { phone: nextPhone }),
-                  ...(nextFullName && { fullName: nextFullName }),
-                },
-              });
+              // Preserve recipient details on historical orders by creating a new address row
+              addressId = null;
+            } else {
+              addressId = existingAddr.id;
             }
           }
         }

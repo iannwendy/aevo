@@ -151,6 +151,13 @@ export default function AdminDashboardPage() {
       ? advancedData.comparativeByInterval[chartInterval]
       : advancedData.revenueByMonth || [];
 
+  const activeIntervalProductBuckets =
+    advancedData.productTypesByInterval?.[chartInterval] || [];
+  const latestIntervalBucket =
+    activeIntervalProductBuckets.length > 0
+      ? activeIntervalProductBuckets[activeIntervalProductBuckets.length - 1]
+      : null;
+
   const bestSellersChartData = (simpleData.bestSellers || []).map((item) => ({
     name:
       item.productName?.length > 22
@@ -738,11 +745,16 @@ export default function AdminDashboardPage() {
               data-testid="product-types-mix"
             >
               <div className="lg:col-span-6 surface-card p-6 min-w-0">
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center justify-between gap-2 mb-4">
                   <h3 className="text-body font-medium text-ink flex items-center gap-2">
                     <PieChartIcon size={18} className="text-secondary" />
                     <span>{t('admin.productMixTitle')}</span>
                   </h3>
+                  {latestIntervalBucket && (
+                    <span className="text-caption font-mono text-secondary">
+                      {latestIntervalBucket.label}: {latestIntervalBucket.totalUnits} units
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-3">
