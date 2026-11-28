@@ -18,7 +18,7 @@ const CART_INCLUDE = {
           product: {
             include: {
               category: true,
-              images: { orderBy: { position: 'asc' } },
+              images: { orderBy: [{ isPrimary: 'desc' }, { position: 'asc' }], take: 1 },
             },
           },
         },
@@ -239,10 +239,9 @@ router.post('/items', optionalAuth, async (req, res) => {
 
     const cart = await resolveOrCreateCart(req, res);
 
-    // Check if item already in cart
-    const existingItem = await prisma.cartItem.findFirst({
-      where: { cartId: cart.id, variantId },
-    });
+    // Reuse already-hydrated cart.items instead of a redundant cartItem.findFirst round-trip
+    const existingItem =
+      (cart.items || []).find((item) => item.variantId === variantId) || null;
 
     if (existingItem) {
       const newQuantity = existingItem.quantity + parsedQty;
@@ -377,18 +376,15 @@ router.delete('/items/:itemId', optionalAuth, async (req, res) => {
 router.delete('/', optionalAuth, async (req, res) => {
   try {
     const cart = await resolveOrCreateCart(req, res);
-    await prisma.cartItem.deleteMany({
-      where: { cartId: cart.id },
-    });
-
-    const clearedCart = await prisma.cart.findUnique({
-      where: { id: cart.id },
-      include: CART_INCLUDE,
-    });
+    if ((cart.items || []).length > 0) {
+      await prisma.cartItem.deleteMany({
+        where: { cartId: cart.id },
+      });
+    }
 
     res.json({
       message: 'Cart cleared',
-      ...formatCartResponse(clearedCart),
+      ...formatCartResponse({ ...cart, items: [] }),
     });
   } catch (error) {
     console.error('Clear cart error:', error);

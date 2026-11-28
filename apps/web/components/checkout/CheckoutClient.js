@@ -1,30 +1,28 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Check,
-  ArrowRight,
-  ArrowLeft,
-  Tag,
-  Sparkles,
-  Truck,
-  CreditCard,
-  ShieldCheck,
-  MapPin,
-  UserCheck,
-} from 'lucide-react';
 import { cartApi, discountsApi, ordersApi } from '../../lib/api';
 import { fetchProfile } from '../../lib/auth-client';
 import { formatPrice } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
-import VnAddressSelector, {
+import {
   findMatchingProvince,
   findMatchingWard,
-  formatVnAddress,
   preloadVnAdminIndex,
 } from '../address/VnAddressSelector';
+import {
+  ContactInfoStep,
+  ShippingAddressStep,
+  ShippingMethodStep,
+  PaymentMethodStep,
+  OrderReviewStep,
+} from './CheckoutSteps';
+import CheckoutOrderSummary, {
+  POINT_VALUE,
+  computeCheckoutFinancials,
+} from './CheckoutOrderSummary';
 
 const STEPS = [
   { id: 1, key: 'information', labelKey: 'checkout.step1Tab' },
@@ -33,32 +31,6 @@ const STEPS = [
   { id: 4, key: 'payment', labelKey: 'checkout.step4Tab' },
   { id: 5, key: 'review', labelKey: 'checkout.step5Tab' },
 ];
-
-const PAYMENT_OPTIONS = [
-  {
-    value: 'cod',
-    titleKey: 'checkout.codTitle',
-    descKey: 'checkout.codDesc',
-  },
-  {
-    value: 'bank_transfer',
-    titleKey: 'checkout.bankTransferTitle',
-    descKey: 'checkout.bankTransferDesc',
-  },
-  {
-    value: 'card',
-    titleKey: 'checkout.cardTitle',
-    descKey: 'checkout.cardDesc',
-  },
-  {
-    value: 'momo',
-    titleKey: 'checkout.momoTitle',
-    descKey: 'checkout.momoDesc',
-  },
-];
-
-const FREE_SHIPPING_THRESHOLD = 20000000;
-const POINT_VALUE = 1000;
 
 function pickDefaultAddress(user) {
   const list = user?.addresses || [];
@@ -111,23 +83,33 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
   const [placingOrder, setPlacingOrder] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
 
-  const triggerErrorShake = () => setShakeKey((k) => k + 1);
+  const triggerErrorShake = useCallback(() => setShakeKey((k) => k + 1), []);
 
   useEffect(() => {
     preloadVnAdminIndex().catch(() => {});
   }, []);
 
   useEffect(() => {
+    const hasLocalToken =
+      typeof window !== 'undefined' && Boolean(window.localStorage?.getItem('token'));
+    const needsProfileFetch = !initialUser;
+    const needsCartFetch = !initialCart || (hasLocalToken && !initialCart.userId);
+
+    if (!needsProfileFetch && !needsCartFetch) {
+      setLoading(false);
+      return undefined;
+    }
+
     let active = true;
     async function loadCheckoutState() {
       try {
         const [profRes, cartRes] = await Promise.all([
-          fetchProfile(),
-          cartApi.getCart(),
+          needsProfileFetch ? fetchProfile() : Promise.resolve(null),
+          needsCartFetch ? cartApi.getCart() : Promise.resolve(null),
         ]);
         if (!active) return;
 
-        if (profRes.status === 'ok' && profRes.user) {
+        if (profRes?.status === 'ok' && profRes.user) {
           const u = profRes.user;
           setUser(u);
           const def = pickDefaultAddress(u);
@@ -158,19 +140,34 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
     return () => {
       active = false;
     };
+  }, [initialUser, initialCart]);
+
+  const handleSelectSavedAddress = useCallback(
+    (addr) => {
+      const matchedProv = findMatchingProvince(addr.city || 'Thành phố Hồ Chí Minh');
+      const matchedW = findMatchingWard(matchedProv, addr.ward);
+      setSelectedAddressId(addr.id);
+      setFullName(addr.fullName || user?.fullName || '');
+      setPhone(addr.phone || '');
+      setAddress(addr.address || '');
+      setWard(matchedW ? matchedW.name : 'Phường Bến Thành');
+      setDistrict('');
+      setCity(matchedProv ? matchedProv.name : 'Thành phố Hồ Chí Minh');
+    },
+    [user?.fullName]
+  );
+
+  const handleStreetAddressChange = useCallback((nextAddress) => {
+    setAddress(nextAddress);
+    setSelectedAddressId('');
   }, []);
 
-  const handleSelectSavedAddress = (addr) => {
-    const matchedProv = findMatchingProvince(addr.city || 'Thành phố Hồ Chí Minh');
-    const matchedW = findMatchingWard(matchedProv, addr.ward);
-    setSelectedAddressId(addr.id);
-    setFullName(addr.fullName || user?.fullName || '');
-    setPhone(addr.phone || '');
-    setAddress(addr.address || '');
-    setWard(matchedW ? matchedW.name : 'Phường Bến Thành');
+  const handleLocationChange = useCallback(({ city: nextCity, ward: nextWard }) => {
+    setCity(nextCity);
+    setWard(nextWard);
     setDistrict('');
-    setCity(matchedProv ? matchedProv.name : 'Thành phố Hồ Chí Minh');
-  };
+    setSelectedAddressId('');
+  }, []);
 
   // Financial calculations
   const items = useMemo(
@@ -180,111 +177,100 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
       ),
     [cart?.items]
   );
-  const subtotal = useMemo(
-    () => items.reduce((sum, i) => sum + (i.variant?.price || 0) * i.quantity, 0),
-    [items]
+
+  const {
+    subtotal,
+    discountAmount,
+    afterDiscount,
+    shippingFee,
+    taxAmount,
+    loyaltyDiscount,
+    totalAmount,
+    estimatedEarnedPoints,
+  } = useMemo(
+    () =>
+      computeCheckoutFinancials({
+        items,
+        appliedDiscount,
+        shippingMethod,
+        appliedPoints,
+      }),
+    [items, appliedDiscount, shippingMethod, appliedPoints]
   );
 
-  const discountAmount = useMemo(() => {
-    if (!appliedDiscount || subtotal <= 0) return 0;
-    if (appliedDiscount.discountType === 'percentage') {
-      return Math.round(subtotal * (appliedDiscount.discountValue / 100));
-    }
-    return Math.min(appliedDiscount.discountValue, subtotal);
-  }, [appliedDiscount, subtotal]);
+  const handleApplyDiscount = useCallback(
+    async (e) => {
+      if (e) e.preventDefault();
+      const clean = discountInput.trim().toUpperCase();
+      if (!clean) {
+        setDiscountFeedback({ type: 'error', message: t('checkout.enterDiscountError') });
+        triggerErrorShake();
+        return;
+      }
 
-  const afterDiscount = Math.max(0, subtotal - discountAmount);
-
-  const shippingFee = useMemo(() => {
-    if (subtotal === 0) return 0;
-    if (afterDiscount >= FREE_SHIPPING_THRESHOLD) return 0;
-    return shippingMethod === 'express' ? 50000 : 30000;
-  }, [subtotal, afterDiscount, shippingMethod]);
-
-  const taxAmount = Math.round(afterDiscount * 0.1);
-
-  const loyaltyDiscount = useMemo(() => {
-    if (!appliedPoints || appliedPoints <= 0) return 0;
-    return Math.min(appliedPoints * POINT_VALUE, afterDiscount + shippingFee + taxAmount);
-  }, [appliedPoints, afterDiscount, shippingFee, taxAmount]);
-
-  const totalAmount = Math.max(
-    0,
-    afterDiscount + shippingFee + taxAmount - loyaltyDiscount
+      setValidatingDiscount(true);
+      setDiscountFeedback(null);
+      try {
+        const res = await discountsApi.validate(clean, { subtotal });
+        setAppliedDiscount(res.data);
+        setDiscountFeedback({
+          type: 'success',
+          message: t('checkout.discountAppliedMsg', {
+            code: res.data.code,
+            remaining: res.data.remainingUses,
+          }),
+        });
+      } catch (err) {
+        setAppliedDiscount(null);
+        const msg = err?.response?.data?.error || t('checkout.invalidDiscountError');
+        setDiscountFeedback({ type: 'error', message: msg });
+        triggerErrorShake();
+      } finally {
+        setValidatingDiscount(false);
+      }
+    },
+    [discountInput, subtotal, t, triggerErrorShake]
   );
 
-  const estimatedEarnedPoints = Math.floor(Math.max(0, totalAmount) / 10000);
-
-  // Discount validation handler
-  const handleApplyDiscount = async (e) => {
-    if (e) e.preventDefault();
-    const clean = discountInput.trim().toUpperCase();
-    if (!clean) {
-      setDiscountFeedback({ type: 'error', message: t('checkout.enterDiscountError') });
-      triggerErrorShake();
-      return;
-    }
-
-    setValidatingDiscount(true);
-    setDiscountFeedback(null);
-    try {
-      const res = await discountsApi.validate(clean, { subtotal });
-      setAppliedDiscount(res.data);
-      setDiscountFeedback({
-        type: 'success',
-        message: t('checkout.discountAppliedMsg', {
-          code: res.data.code,
-          remaining: res.data.remainingUses,
-        }),
-      });
-    } catch (err) {
-      setAppliedDiscount(null);
-      const msg = err?.response?.data?.error || t('checkout.invalidDiscountError');
-      setDiscountFeedback({ type: 'error', message: msg });
-      triggerErrorShake();
-    } finally {
-      setValidatingDiscount(false);
-    }
-  };
-
-  // Loyalty points handler
-  const handleApplyPoints = (e) => {
-    if (e) e.preventDefault();
-    if (!user) {
-      setPointsFeedback({ type: 'error', message: t('checkout.signInToRedeemError') });
-      triggerErrorShake();
-      return;
-    }
-    const pts = parseInt(pointsInput, 10);
-    if (Number.isNaN(pts) || pts < 0) {
-      setPointsFeedback({ type: 'error', message: t('checkout.validPointsError') });
-      triggerErrorShake();
-      return;
-    }
-    const available = user.loyaltyPoints || 0;
-    if (pts > available) {
+  const handleApplyPoints = useCallback(
+    (e) => {
+      if (e) e.preventDefault();
+      if (!user) {
+        setPointsFeedback({ type: 'error', message: t('checkout.signInToRedeemError') });
+        triggerErrorShake();
+        return;
+      }
+      const pts = parseInt(pointsInput, 10);
+      if (Number.isNaN(pts) || pts < 0) {
+        setPointsFeedback({ type: 'error', message: t('checkout.validPointsError') });
+        triggerErrorShake();
+        return;
+      }
+      const available = user.loyaltyPoints || 0;
+      if (pts > available) {
+        setPointsFeedback({
+          type: 'error',
+          message: t('checkout.insufficientPointsError', { available }),
+        });
+        triggerErrorShake();
+        return;
+      }
+      setAppliedPoints(pts);
       setPointsFeedback({
-        type: 'error',
-        message: t('checkout.insufficientPointsError', { available }),
+        type: 'success',
+        message:
+          pts > 0
+            ? t('checkout.redeemedPointsMsg', {
+                points: pts,
+                amount: formatPrice(pts * POINT_VALUE),
+              })
+            : t('checkout.pointsClearedMsg'),
       });
-      triggerErrorShake();
-      return;
-    }
-    setAppliedPoints(pts);
-    setPointsFeedback({
-      type: 'success',
-      message:
-        pts > 0
-          ? t('checkout.redeemedPointsMsg', {
-              points: pts,
-              amount: formatPrice(pts * POINT_VALUE),
-            })
-          : t('checkout.pointsClearedMsg'),
-    });
-  };
+    },
+    [pointsInput, t, triggerErrorShake, user]
+  );
 
-  // Step validation before advancing
-  const handleNextStep = () => {
+  const handleNextStep = useCallback(() => {
     setStepError(null);
     if (step === 1) {
       if (!email.trim() || !email.includes('@')) {
@@ -310,9 +296,9 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
       }
     }
     setStep((s) => Math.min(5, s + 1));
-  };
+  }, [address, city, email, fullName, phone, step, t, triggerErrorShake]);
 
-  const handlePlaceOrder = async () => {
+  const handlePlaceOrder = useCallback(async () => {
     setStepError(null);
     if (!email.trim() || !fullName.trim() || !phone.trim() || !address.trim()) {
       setStepError(t('checkout.completeDetailsError'));
@@ -353,13 +339,29 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
         `/checkout/success?orderNumber=${encodeURIComponent(createdOrder.orderNumber)}`
       );
     } catch (err) {
-      const msg =
-        err?.response?.data?.error || t('checkout.placeOrderError');
+      const msg = err?.response?.data?.error || t('checkout.placeOrderError');
       setStepError(msg);
       triggerErrorShake();
       setPlacingOrder(false);
     }
-  };
+  }, [
+    address,
+    appliedDiscount?.code,
+    appliedPoints,
+    city,
+    district,
+    email,
+    fullName,
+    notes,
+    paymentMethod,
+    phone,
+    router,
+    selectedAddressId,
+    shippingMethod,
+    t,
+    triggerErrorShake,
+    ward,
+  ]);
 
   return (
     <div className="pt-[72px]" data-testid="checkout-page">
@@ -386,34 +388,49 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
             </p>
           </div>
 
-          {/* 5-Step Progress Indicator */}
-          <div
-            data-testid="checkout-steps-indicator"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {STEPS.map((s) => {
-              const isCurrent = step === s.id;
-              const isCompleted = step > s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    if (s.id <= step) setStep(s.id);
-                  }}
-                  data-testid={`checkout-step-tab-${s.id}`}
-                  className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
-                    isCurrent
-                      ? 'bg-primary text-primary-foreground font-medium shadow-xs'
-                      : isCompleted
-                      ? 'bg-sage/15 text-sage font-medium'
-                      : 'bg-surface border border-border text-secondary'
-                  }`}
+          <div className="flex flex-col sm:items-end gap-2">
+            {/* Mobile compact total preview */}
+            {items.length > 0 && (
+              <div className="lg:hidden text-caption font-mono text-secondary">
+                {t('checkout.total')}:{' '}
+                <strong
+                  key={`hdr-total-${totalAmount}`}
+                  className="inline-block text-ink animate-value-swap"
                 >
-                  {t(s.labelKey)}
-                </button>
-              );
-            })}
+                  {formatPrice(totalAmount)}
+                </strong>
+              </div>
+            )}
+
+            {/* 5-Step Progress Indicator */}
+            <div
+              data-testid="checkout-steps-indicator"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {STEPS.map((s) => {
+                const isCurrent = step === s.id;
+                const isCompleted = step > s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      if (s.id <= step) setStep(s.id);
+                    }}
+                    data-testid={`checkout-step-tab-${s.id}`}
+                    className={`px-3 py-1.5 rounded-lg text-caption font-mono transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 ${
+                      isCurrent
+                        ? 'bg-primary text-primary-foreground font-medium shadow-xs'
+                        : isCompleted
+                        ? 'bg-sage/15 text-success font-medium'
+                        : 'bg-surface border border-border text-secondary'
+                    }`}
+                  >
+                    {t(s.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -428,687 +445,101 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pt-8">
-          {/* Left Column: Multi-Step Checkout Forms */}
+          {/* Left Column: Modular 5-Step Checkout Panels */}
           <div className="lg:col-span-7 space-y-6">
-            {/* STEP 1: Contact Information */}
             {step === 1 && (
-              <section
-                data-testid="checkout-step-1"
-                className="bg-surface border border-border rounded-2xl p-6 md:p-8 space-y-5 animate-slide-up"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-caption font-mono uppercase tracking-wider text-secondary">
-                      {t('checkout.stepOf', { step: 1 })}
-                    </span>
-                    <h2 className="text-h2 mt-1">{t('checkout.contactInfoTitle')}</h2>
-                  </div>
-                  {!user && (
-                    <Link
-                      href="/login?next=%2Fcheckout"
-                      className="text-small font-medium text-ink underline underline-offset-4"
-                    >
-                      {t('checkout.alreadyHaveAccountSignIn')}
-                    </Link>
-                  )}
-                </div>
-
-                {user && (
-                  <div
-                    data-testid="checkout-logged-in-banner"
-                    className="p-3.5 rounded-xl bg-sage/10 border border-sage/30 text-small text-sage flex items-center gap-2.5"
-                  >
-                    <UserCheck size={17} />
-                    <span>{t('checkout.preFilledNotice')}</span>
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="checkout-email"
-                      className="block text-caption font-mono uppercase tracking-wider text-secondary mb-1.5"
-                    >
-                      {t('checkout.emailLabel')}
-                    </label>
-                    <input
-                      id="checkout-email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      data-testid="checkout-email-input"
-                      className="w-full h-12 px-4 rounded-xl border border-border bg-canvas text-base text-ink focus-ring"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label
-                        htmlFor="checkout-fullname"
-                        className="block text-caption font-mono uppercase tracking-wider text-secondary mb-1.5"
-                      >
-                        {t('checkout.recipientNameLabel')}
-                      </label>
-                      <input
-                        id="checkout-fullname"
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Nguyen Van A"
-                        data-testid="checkout-fullname-input"
-                        className="w-full h-12 px-4 rounded-xl border border-border bg-canvas text-base text-ink focus-ring"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="checkout-phone"
-                        className="block text-caption font-mono uppercase tracking-wider text-secondary mb-1.5"
-                      >
-                        {t('checkout.phoneLabel')}
-                      </label>
-                      <input
-                        id="checkout-phone"
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="0901234567"
-                        data-testid="checkout-phone-input"
-                        className="w-full h-12 px-4 rounded-xl border border-border bg-canvas text-base text-ink focus-ring"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    data-testid="checkout-continue-to-shipping"
-                    className="group h-12 px-6 rounded-xl bg-primary text-primary-foreground font-medium text-small hover:bg-primary/90 inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <span>{t('checkout.continueToAddressBtn')}</span>
-                    <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-1" />
-                  </button>
-                </div>
-              </section>
+              <ContactInfoStep
+                user={user}
+                email={email}
+                fullName={fullName}
+                phone={phone}
+                onEmailChange={setEmail}
+                onFullNameChange={setFullName}
+                onPhoneChange={setPhone}
+                onNext={handleNextStep}
+              />
             )}
 
-            {/* STEP 2: Shipping Address */}
             {step === 2 && (
-              <section
-                data-testid="checkout-step-2"
-                className="relative z-30 bg-surface border border-border rounded-2xl p-6 md:p-8 space-y-5 animate-slide-up"
-              >
-                <div>
-                  <span className="text-caption font-mono uppercase tracking-wider text-secondary">
-                    {t('checkout.stepOf', { step: 2 })}
-                  </span>
-                  <h2 className="text-h2 mt-1">{t('checkout.shippingAddressTitle')}</h2>
-                </div>
-
-                {/* Saved Addresses Selector for Logged-in Users */}
-                {user?.addresses?.length > 0 && (
-                  <div data-testid="saved-addresses-selector" className="space-y-2.5">
-                    <label className="block text-caption font-mono uppercase tracking-wider text-secondary">
-                      {t('checkout.savedAddressesLabel')}
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {user.addresses.map((addr) => {
-                        const isSelected = selectedAddressId === addr.id;
-                        return (
-                          <button
-                            key={addr.id}
-                            type="button"
-                            onClick={() => handleSelectSavedAddress(addr)}
-                            data-testid={`select-saved-address-${addr.id}`}
-                            className={`p-3.5 rounded-xl border text-left transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] ${
-                              isSelected
-                                ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
-                                : 'border-border bg-surface hover:border-ink/40'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-small font-medium text-ink">
-                                {addr.fullName}
-                              </span>
-                              {addr.isDefault && (
-                                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-primary text-primary-foreground">
-                                  {t('checkout.defaultBadge')}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-caption text-secondary mt-1 truncate">
-                              {formatVnAddress(addr)}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="checkout-address"
-                      className="block text-caption font-mono uppercase tracking-wider text-secondary mb-1.5"
-                    >
-                      {t('checkout.streetAddressLabel')}
-                    </label>
-                    <input
-                      id="checkout-address"
-                      type="text"
-                      required
-                      value={address}
-                      onChange={(e) => {
-                        setAddress(e.target.value);
-                        setSelectedAddressId('');
-                      }}
-                      placeholder="123 Nguyen Trai"
-                      data-testid="checkout-address-input"
-                      className="w-full h-12 px-4 rounded-xl border border-border bg-canvas text-base text-ink focus-ring"
-                    />
-                  </div>
-
-                  <VnAddressSelector
-                    city={city}
-                    ward={ward}
-                    cityTestId="checkout-city-input"
-                    wardTestId="checkout-ward-input"
-                    onChange={({ city: nextCity, ward: nextWard }) => {
-                      setCity(nextCity);
-                      setWard(nextWard);
-                      setDistrict('');
-                      setSelectedAddressId('');
-                    }}
-                  />
-                </div>
-
-                <div className="pt-4 flex items-center justify-between gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="h-11 px-5 rounded-xl border border-border bg-surface text-small font-medium text-ink inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <ArrowLeft size={16} />
-                    <span>{t('checkout.backBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    data-testid="checkout-continue-to-method"
-                    className="group h-12 px-6 rounded-xl bg-primary text-primary-foreground font-medium text-small hover:bg-primary/90 inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <span>{t('checkout.continueToMethodBtn')}</span>
-                    <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-1" />
-                  </button>
-                </div>
-              </section>
+              <ShippingAddressStep
+                savedAddresses={user?.addresses}
+                selectedAddressId={selectedAddressId}
+                address={address}
+                city={city}
+                ward={ward}
+                onSelectSavedAddress={handleSelectSavedAddress}
+                onStreetAddressChange={handleStreetAddressChange}
+                onLocationChange={handleLocationChange}
+                onBack={() => setStep(1)}
+                onNext={handleNextStep}
+              />
             )}
 
-            {/* STEP 3: Shipping Method */}
             {step === 3 && (
-              <section
-                data-testid="checkout-step-3"
-                className="bg-surface border border-border rounded-2xl p-6 md:p-8 space-y-5 animate-slide-up"
-              >
-                <div>
-                  <span className="text-caption font-mono uppercase tracking-wider text-secondary">
-                    {t('checkout.stepOf', { step: 3 })}
-                  </span>
-                  <h2 className="text-h2 mt-1">{t('checkout.shippingMethodTitle')}</h2>
-                </div>
-
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setShippingMethod('standard')}
-                    data-testid="shipping-method-standard"
-                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
-                      shippingMethod === 'standard'
-                        ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
-                        : 'border-border bg-surface hover:border-ink/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <Truck size={18} className="text-ink" />
-                      <div>
-                        <p className="text-small font-medium text-ink">
-                          {t('checkout.standardCourierTitle')}
-                        </p>
-                        <p className="text-caption text-secondary">
-                          {t('checkout.standardCourierDesc')}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-small font-mono font-medium text-ink">
-                      {afterDiscount >= FREE_SHIPPING_THRESHOLD
-                        ? t('checkout.free')
-                        : formatPrice(30000)}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShippingMethod('express')}
-                    data-testid="shipping-method-express"
-                    className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
-                      shippingMethod === 'express'
-                        ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
-                        : 'border-border bg-surface hover:border-ink/40'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <Truck size={18} className="text-ink" />
-                      <div>
-                        <p className="text-small font-medium text-ink">
-                          {t('checkout.expressCourierTitle')}
-                        </p>
-                        <p className="text-caption text-secondary">
-                          {t('checkout.expressCourierDesc')}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-small font-mono font-medium text-ink">
-                      {afterDiscount >= FREE_SHIPPING_THRESHOLD
-                        ? t('checkout.free')
-                        : formatPrice(50000)}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="pt-4 flex items-center justify-between gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="h-11 px-5 rounded-xl border border-border bg-surface text-small font-medium text-ink inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <ArrowLeft size={16} />
-                    <span>{t('checkout.backBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    data-testid="checkout-continue-to-payment"
-                    className="group h-12 px-6 rounded-xl bg-primary text-primary-foreground font-medium text-small hover:bg-primary/90 inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <span>{t('checkout.continueToPaymentBtn')}</span>
-                    <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-1" />
-                  </button>
-                </div>
-              </section>
+              <ShippingMethodStep
+                shippingMethod={shippingMethod}
+                afterDiscount={afterDiscount}
+                onShippingMethodChange={setShippingMethod}
+                onBack={() => setStep(2)}
+                onNext={handleNextStep}
+              />
             )}
 
-            {/* STEP 4: Payment Method, Discount & Loyalty */}
             {step === 4 && (
-              <section
-                data-testid="checkout-step-4"
-                className="bg-surface border border-border rounded-2xl p-6 md:p-8 space-y-6 animate-slide-up"
-              >
-                <div>
-                  <span className="text-caption font-mono uppercase tracking-wider text-secondary">
-                    {t('checkout.stepOf', { step: 4 })}
-                  </span>
-                  <h2 className="text-h2 mt-1">{t('checkout.paymentMethodTitle')}</h2>
-                </div>
-
-                <div className="space-y-3" data-testid="payment-methods-list">
-                  {PAYMENT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setPaymentMethod(opt.value)}
-                      data-testid={`payment-method-${opt.value}`}
-                      className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-gpu duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] ${
-                        paymentMethod === opt.value
-                          ? 'border-ink bg-canvas ring-1 ring-ink shadow-xs'
-                          : 'border-border bg-surface hover:border-ink/40'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <CreditCard size={18} className="text-ink" />
-                        <div>
-                          <p className="text-small font-medium text-ink">{t(opt.titleKey)}</p>
-                          <p className="text-caption text-secondary">{t(opt.descKey)}</p>
-                        </div>
-                      </div>
-                      <span
-                        className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                          paymentMethod === opt.value ? 'border-primary bg-primary' : 'border-border'
-                        }`}
-                      >
-                        {paymentMethod === opt.value && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary-foreground animate-scale-in" />
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-
-                <div>
-                  <label className="block text-caption font-mono uppercase tracking-wider text-secondary mb-1.5">
-                    {t('checkout.deliveryNotesLabel')}
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={t('checkout.deliveryNotesPlaceholder')}
-                    className="w-full p-3.5 rounded-xl border border-border bg-canvas text-small text-ink focus-ring"
-                  />
-                </div>
-
-                <div className="pt-4 flex items-center justify-between gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="h-11 px-5 rounded-xl border border-border bg-surface text-small font-medium text-ink inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <ArrowLeft size={16} />
-                    <span>{t('checkout.backBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    data-testid="checkout-continue-to-review"
-                    className="group h-12 px-6 rounded-xl bg-primary text-primary-foreground font-medium text-small hover:bg-primary/90 inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <span>{t('checkout.reviewOrderBtn')}</span>
-                    <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-1" />
-                  </button>
-                </div>
-              </section>
+              <PaymentMethodStep
+                paymentMethod={paymentMethod}
+                notes={notes}
+                onPaymentMethodChange={setPaymentMethod}
+                onNotesChange={setNotes}
+                onBack={() => setStep(3)}
+                onNext={handleNextStep}
+              />
             )}
 
-            {/* STEP 5: Final Order Review & Place Order */}
             {step === 5 && (
-              <section
-                data-testid="checkout-step-5"
-                className="bg-surface border border-border rounded-2xl p-6 md:p-8 space-y-6 animate-slide-up"
-              >
-                <div>
-                  <span className="text-caption font-mono uppercase tracking-wider text-secondary">
-                    {t('checkout.stepOf', { step: 5 })}
-                  </span>
-                  <h2 className="text-h2 mt-1">{t('checkout.reviewConfirmTitle')}</h2>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-small">
-                  <div className="p-4 rounded-xl bg-canvas border border-border">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-caption font-mono uppercase text-secondary">
-                        {t('checkout.contactAndRecipient')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setStep(1)}
-                        className="text-caption underline hover:text-ink transition-colors"
-                      >
-                        {t('checkout.editBtn')}
-                      </button>
-                    </div>
-                    <p className="font-medium text-ink">{fullName}</p>
-                    <p className="text-secondary">{email}</p>
-                    <p className="text-secondary font-mono">{phone}</p>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-canvas border border-border">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-caption font-mono uppercase text-secondary">
-                        {t('checkout.destinationAndPayment')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setStep(2)}
-                        className="text-caption underline hover:text-ink transition-colors"
-                      >
-                        {t('checkout.editBtn')}
-                      </button>
-                    </div>
-                    <p className="font-medium text-ink">
-                      {formatVnAddress({ address, ward, city })}
-                    </p>
-                    <p className="text-secondary mt-1 uppercase font-mono text-caption">
-                      {t('checkout.paymentSummaryLine', {
-                        payment: paymentMethod,
-                        shipping: shippingMethod,
-                      })}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-4 flex items-center justify-between gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setStep(4)}
-                    className="h-11 px-5 rounded-xl border border-border bg-surface text-small font-medium text-ink inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <ArrowLeft size={16} />
-                    <span>{t('checkout.backBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePlaceOrder}
-                    disabled={placingOrder || items.length === 0}
-                    data-testid="place-order-button"
-                    className="h-12 px-8 rounded-xl bg-primary text-primary-foreground font-medium text-small hover:bg-primary/90 disabled:opacity-50 inline-flex items-center gap-2 btn-interactive"
-                  >
-                    <Check size={18} />
-                    <span>
-                      {placingOrder
-                        ? t('checkout.processingOrder')
-                        : t('checkout.placeOrderPrice', { price: formatPrice(totalAmount) })}
-                    </span>
-                  </button>
-                </div>
-              </section>
+              <OrderReviewStep
+                fullName={fullName}
+                email={email}
+                phone={phone}
+                address={address}
+                ward={ward}
+                city={city}
+                paymentMethod={paymentMethod}
+                shippingMethod={shippingMethod}
+                totalAmount={totalAmount}
+                placingOrder={placingOrder}
+                hasItems={items.length > 0}
+                onEditStep={setStep}
+                onPlaceOrder={handlePlaceOrder}
+              />
             )}
           </div>
 
-          {/* Right Column: Order Summary + Discount Code + Loyalty Points */}
-          <aside className="lg:col-span-5" data-testid="checkout-summary">
-            <div className="bg-surface border border-border rounded-2xl p-6 sticky top-24 space-y-6">
-              <h2 className="text-h3">{t('checkout.orderSummaryTitle')}</h2>
-
-              {/* Items List */}
-              {loading ? (
-                <div className="h-24 rounded-xl aevo-skeleton-shimmer" />
-              ) : items.length === 0 ? (
-                <p className="text-small text-secondary">{t('checkout.emptyCartNotice')}</p>
-              ) : (
-                <div className="space-y-3 max-h-60 overflow-y-auto pr-1 divide-y divide-border/60">
-                  {items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="pt-3 first:pt-0 flex items-center justify-between gap-3 text-small"
-                    >
-                      <div>
-                        <p className="font-medium text-ink">
-                          {item.variant?.product?.name}
-                        </p>
-                        <p className="text-caption text-secondary">
-                          {item.variant?.name} × {item.quantity}
-                        </p>
-                      </div>
-                      <span className="font-mono text-ink shrink-0">
-                        {formatPrice((item.variant?.price || 0) * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Discount Code Input (5-char alphanumeric) */}
-              <div className="pt-4 border-t border-border">
-                <label
-                  htmlFor="checkout-discount-input"
-                  className="flex items-center gap-1.5 text-caption font-mono uppercase tracking-wider text-secondary mb-2"
-                >
-                  <Tag size={12} />
-                  <span>{t('checkout.discountCodeLabel')}</span>
-                </label>
-                <form onSubmit={handleApplyDiscount} className="flex gap-2">
-                  <input
-                    id="checkout-discount-input"
-                    type="text"
-                    maxLength={5}
-                    value={discountInput}
-                    onChange={(e) => setDiscountInput(e.target.value.toUpperCase())}
-                    placeholder="e.g., AEV10"
-                    data-testid="checkout-discount-input"
-                    className="flex-1 h-10 px-3 rounded-xl border border-border bg-canvas text-small font-mono uppercase text-ink focus-ring"
-                  />
-                  <button
-                    type="submit"
-                    disabled={validatingDiscount}
-                    data-testid="checkout-apply-discount"
-                    className="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-caption font-medium hover:bg-primary/90 btn-interactive"
-                  >
-                    {t('checkout.applyBtn')}
-                  </button>
-                </form>
-                {discountFeedback && (
-                  <p
-                    key={discountFeedback.type === 'error' ? `disc-err-${shakeKey}` : 'disc-ok'}
-                    data-testid="checkout-discount-feedback"
-                    className={`mt-2 text-caption ${
-                      discountFeedback.type === 'success'
-                        ? 'text-success animate-slide-up'
-                        : 'text-danger animate-error-shake'
-                    }`}
-                  >
-                    {discountFeedback.message}
-                  </p>
-                )}
-              </div>
-
-              {/* Loyalty Points Input (100 points = 100,000 VND) */}
-              <div className="pt-4 border-t border-border">
-                <div className="flex items-center justify-between mb-2">
-                  <label
-                    htmlFor="checkout-loyalty-input"
-                    className="flex items-center gap-1.5 text-caption font-mono uppercase tracking-wider text-secondary"
-                  >
-                    <Sparkles size={12} />
-                    <span>{t('checkout.redeemLoyaltyLabel')}</span>
-                  </label>
-                  {user && (
-                    <span
-                      data-testid="checkout-available-points"
-                      className="text-caption font-mono text-sage"
-                    >
-                      {t('checkout.availablePts', { points: user.loyaltyPoints || 0 })}
-                    </span>
-                  )}
-                </div>
-                <form onSubmit={handleApplyPoints} noValidate className="flex gap-2">
-                  <input
-                    id="checkout-loyalty-input"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={pointsInput}
-                    onChange={(e) => setPointsInput(e.target.value)}
-                    placeholder={
-                      user
-                        ? t('checkout.pointsPlaceholderUser')
-                        : t('checkout.pointsPlaceholderGuest')
-                    }
-                    disabled={!user}
-                    data-testid="checkout-loyalty-input"
-                    className="flex-1 h-10 px-3 rounded-xl border border-border bg-canvas text-small font-mono text-ink disabled:opacity-50 focus-ring"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!user}
-                    data-testid="checkout-apply-points"
-                    className="h-10 px-4 rounded-xl border border-border bg-surface hover:bg-canvas text-caption font-medium text-ink disabled:opacity-50 btn-interactive"
-                  >
-                    {t('checkout.redeemBtn')}
-                  </button>
-                </form>
-                {pointsFeedback && (
-                  <p
-                    key={pointsFeedback.type === 'error' ? `pts-err-${shakeKey}` : 'pts-ok'}
-                    data-testid="checkout-points-feedback"
-                    className={`mt-2 text-caption ${
-                      pointsFeedback.type === 'success'
-                        ? 'text-success animate-slide-up'
-                        : 'text-danger animate-error-shake'
-                    }`}
-                  >
-                    {pointsFeedback.message}
-                  </p>
-                )}
-              </div>
-
-              {/* Totals Breakdown */}
-              <dl className="pt-4 border-t border-border space-y-2.5 text-small">
-                <div className="flex justify-between">
-                  <dt className="text-secondary">{t('checkout.subtotal')}</dt>
-                  <dd data-testid="checkout-subtotal" className="font-mono text-ink">
-                    {formatPrice(subtotal)}
-                  </dd>
-                </div>
-
-                {discountAmount > 0 && (
-                  <div className="flex justify-between text-success">
-                    <dt>{t('checkout.discountWithCode', { code: appliedDiscount?.code })}</dt>
-                    <dd data-testid="checkout-discount-amount" className="font-mono">
-                      -{formatPrice(discountAmount)}
-                    </dd>
-                  </div>
-                )}
-
-                <div className="flex justify-between">
-                  <dt className="text-secondary">{t('checkout.shippingFee')}</dt>
-                  <dd data-testid="checkout-shipping" className="font-mono text-ink">
-                    {shippingFee === 0 ? t('checkout.free') : formatPrice(shippingFee)}
-                  </dd>
-                </div>
-
-                <div className="flex justify-between">
-                  <dt className="text-secondary">{t('checkout.taxVat')}</dt>
-                  <dd data-testid="checkout-tax" className="font-mono text-ink">
-                    {formatPrice(taxAmount)}
-                  </dd>
-                </div>
-
-                {loyaltyDiscount > 0 && (
-                  <div className="flex justify-between text-success">
-                    <dt>{t('checkout.loyaltyPointsWithCount', { points: appliedPoints })}</dt>
-                    <dd data-testid="checkout-loyalty-discount" className="font-mono">
-                      -{formatPrice(loyaltyDiscount)}
-                    </dd>
-                  </div>
-                )}
-
-                <div className="pt-3 border-t border-border flex items-baseline justify-between">
-                  <dt className="text-base font-medium text-ink">{t('checkout.total')}</dt>
-                  <dd
-                    key={totalAmount}
-                    data-testid="checkout-total"
-                    className="inline-block text-2xl font-display font-medium text-ink animate-value-swap"
-                  >
-                    {formatPrice(totalAmount)}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="p-3 rounded-xl bg-canvas border border-border text-caption text-secondary flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck size={14} className="text-ink" />
-                  {t('checkout.pointsEarnedNotice')}
-                </span>
-                <strong className="font-mono text-ink">+{estimatedEarnedPoints} pts</strong>
-              </div>
-            </div>
-          </aside>
+          {/* Right Column: Memoized Order Summary + Discount Code + Loyalty Points */}
+          <CheckoutOrderSummary
+            user={user}
+            loading={loading}
+            items={items}
+            subtotal={subtotal}
+            discountAmount={discountAmount}
+            appliedDiscount={appliedDiscount}
+            shippingFee={shippingFee}
+            taxAmount={taxAmount}
+            loyaltyDiscount={loyaltyDiscount}
+            appliedPoints={appliedPoints}
+            totalAmount={totalAmount}
+            estimatedEarnedPoints={estimatedEarnedPoints}
+            discountInput={discountInput}
+            onDiscountInputChange={setDiscountInput}
+            onApplyDiscount={handleApplyDiscount}
+            validatingDiscount={validatingDiscount}
+            discountFeedback={discountFeedback}
+            pointsInput={pointsInput}
+            onPointsInputChange={setPointsInput}
+            onApplyPoints={handleApplyPoints}
+            pointsFeedback={pointsFeedback}
+            shakeKey={shakeKey}
+          />
         </div>
       </div>
     </div>

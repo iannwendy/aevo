@@ -14,6 +14,19 @@ const {
   getSessionState,
   invalidateStorefrontCache,
 } = require('../../utils/redis');
+const {
+  PAYMENT_METHODS,
+  SHIPPING_METHODS,
+  VALID_ORDER_STATUSES,
+  ORDER_DETAIL_INCLUDE,
+  roundVnd,
+  generateGuestPassword,
+  calculateCheckoutTotals,
+  hydrateDirectOrderItems,
+  buildAdminOrderWhereFilter,
+  enrichOrder: enrichOrderBase,
+  syncOrderInventorySideEffects,
+} = require('./orders.service');
 
 const guestCredentialsByOrderNumber = new Map();
 const GUEST_CREDENTIALS_TTL_MS = 15 * 60 * 1000;
@@ -64,83 +77,8 @@ function getGuestCredentials(orderNumber) {
   return entry.credentials;
 }
 
-function generateGuestPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i++) {
-    suffix += chars[crypto.randomInt(0, chars.length)];
-  }
-  return `Aevo${suffix}`;
-}
-
-const PAYMENT_METHODS = ['cod', 'bank_transfer', 'card', 'momo'];
-const SHIPPING_METHODS = ['standard', 'express'];
-const VALID_ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'CANCELLED'];
-
-// Points are worth 1,000 VND each; 100 points = 100,000 VND.
-const POINT_VALUE = 1000;
-
-// Loyalty earn rate: 10% in points (1,000,000 VND = 100 points -> 1 point per 10,000 VND).
-const EARN_DIVISOR = 10000;
-
-const FREE_SHIPPING_THRESHOLD = 20000000;
-const SHIPPING_FEE = 30000;
-const EXPRESS_SHIPPING_FEE = 50000;
-const TAX_RATE = 0.1;
-
-function roundVnd(amount) {
-  return Math.round(amount);
-}
-
-const ORDER_DETAIL_INCLUDE = {
-  user: { select: { id: true, email: true, fullName: true } },
-  items: {
-    include: {
-      variant: {
-        include: {
-          product: {
-            include: {
-              images: { orderBy: { position: 'asc' }, take: 1 },
-            },
-          },
-        },
-      },
-    },
-  },
-  statusHistory: { orderBy: { createdAt: 'desc' } },
-  shippingAddress: true,
-  discountCode: true,
-  payments: true,
-};
-
 function enrichOrder(order, extra = {}) {
-  if (!order) return order;
-  const items = (order.items || []).map((item) => ({
-    ...item,
-    total: item.total !== undefined ? item.total : (Number(item.price) || 0) * (Number(item.quantity) || 1),
-  }));
-  const earnedPoints =
-    extra.earnedPoints !== undefined
-      ? extra.earnedPoints
-      : order.earnedPoints !== undefined
-      ? order.earnedPoints
-      : order.status === 'CANCELLED'
-      ? 0
-      : Math.floor((Number(order.totalAmount) || 0) / EARN_DIVISOR);
-  const includeGuestCredentials = Boolean(extra.includeGuestCredentials);
-  const autoCreatedAccount =
-    extra.autoCreatedAccount ||
-    order.autoCreatedAccount ||
-    (includeGuestCredentials ? getGuestCredentials(order.orderNumber) : null) ||
-    null;
-
-  return {
-    ...order,
-    items,
-    loyaltyDiscount: (order.usedLoyaltyPoints || 0) * POINT_VALUE,
-    earnedPoints,
-    ...(autoCreatedAccount && { autoCreatedAccount }),
-  };
+  return enrichOrderBase(order, extra, getGuestCredentials);
 }
 
 // Create order (checkout — supports both logged-in user and guest checkout)
@@ -251,38 +189,14 @@ router.post(
       });
     }
 
-    // Build source items from cart or fallback direct items array
+    // Build source items from cart or batched fallback direct items array
     let sourceItems = cart?.items || [];
     if (sourceItems.length === 0 && Array.isArray(directItems) && directItems.length > 0) {
-      const mergedMap = new Map();
-      for (const di of directItems) {
-        if (!di || typeof di.variantId !== 'string' || !di.variantId.trim()) {
-          return res.status(400).json({ error: 'Valid variantId is required for each item' });
-        }
-        const rawQty = di.quantity === undefined ? 1 : Number(di.quantity);
-        if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 1000) {
-          return res.status(400).json({ error: 'Item quantity must be a positive integer' });
-        }
-        const vId = di.variantId.trim();
-        mergedMap.set(vId, (mergedMap.get(vId) || 0) + rawQty);
+      const resolved = await hydrateDirectOrderItems(prisma, directItems);
+      if (resolved.error) {
+        return res.status(resolved.errorStatus || 400).json({ error: resolved.error });
       }
-
-      const hydrated = [];
-      for (const [vId, totalQty] of mergedMap.entries()) {
-        const variant = await prisma.productVariant.findUnique({
-          where: { id: vId },
-          include: { product: true },
-        });
-        if (!variant || !variant.isActive || !variant.product?.isActive) {
-          return res.status(404).json({ error: 'Product variant not found' });
-        }
-        hydrated.push({
-          variantId: variant.id,
-          quantity: totalQty,
-          variant,
-        });
-      }
-      sourceItems = hydrated;
+      sourceItems = resolved.items;
     }
 
     if (sourceItems.length === 0) {
@@ -361,27 +275,17 @@ router.post(
       return res.status(400).json({ error: 'Loyalty points require an account' });
     }
 
-    const afterDiscount = Math.max(0, subtotal - discountAmount);
-
-    // Shipping fee (free over 20M VND before tax) and tax (10%)
-    const baseShipping =
-      shippingMethod === 'express' ? EXPRESS_SHIPPING_FEE : SHIPPING_FEE;
-    const shippingFee = afterDiscount >= FREE_SHIPPING_THRESHOLD ? 0 : baseShipping;
-    const taxAmount = roundVnd(afterDiscount * TAX_RATE);
-
-    // Loyalty discount: 100 points = 100,000 VND (1 point = 1,000 VND)
-    const loyaltyDiscount = Math.min(
-      pointsToRedeem * POINT_VALUE,
-      afterDiscount + shippingFee + taxAmount
-    );
-
-    const totalAmount = Math.max(
-      0,
-      afterDiscount + shippingFee + taxAmount - loyaltyDiscount
-    );
-
-    // Earn 10% of total order amount in points (1,000,000 VND = 100 points = 100,000 VND)
-    const pointsToEarn = Math.floor(totalAmount / EARN_DIVISOR);
+    const {
+      shippingFee,
+      taxAmount,
+      totalAmount,
+      pointsToEarn,
+    } = calculateCheckoutTotals({
+      subtotal,
+      discountAmount,
+      pointsToRedeem,
+      shippingMethod,
+    });
 
     const orderNumber = generateOrderNumber();
     let autoAccountCredentials = null;
@@ -640,8 +544,11 @@ router.post(
       ).catch((error) => console.error('Order confirmation email failed:', error));
     }
 
-    // Evict cached product detail & storefront feeds since variant inventory changed
-    invalidateStorefrontCache().catch(() => {});
+    // Evict cached product detail & storefront feeds and sync Elasticsearch stock
+    const orderedProductIds = orderItems.map((oi) => oi.productId);
+    await syncOrderInventorySideEffects(orderedProductIds).catch(() => {
+      invalidateStorefrontCache().catch(() => {});
+    });
 
     // Publish asynchronous domain events over Redis Event Bus
     publishDomainEvent('ORDER_CREATED', {
@@ -754,75 +661,14 @@ router.get('/admin/all', authMiddleware, adminOnly, async (req, res) => {
       search,
     } = req.query;
 
-    const where = {};
-
-    if (status && VALID_ORDER_STATUSES.includes(String(status).toUpperCase())) {
-      where.status = String(status).toUpperCase();
-    }
-
-    const rangePreset = String(dateRange || timeRange || '').toLowerCase();
-    const now = new Date();
-    let computedStart = null;
-    let computedEnd = null;
-
-    if (rangePreset === 'today') {
-      computedStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      computedEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    } else if (rangePreset === 'yesterday') {
-      computedStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      computedEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-    } else if (rangePreset === 'week' || rangePreset === 'this_week') {
-      const day = now.getDay();
-      const diffToMonday = day === 0 ? 6 : day - 1;
-      computedStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - diffToMonday,
-        0,
-        0,
-        0,
-        0
-      );
-      computedEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    } else if (rangePreset === 'month' || rangePreset === 'this_month') {
-      computedStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      computedEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    }
-
-    if (startDate) {
-      const parsedStart = new Date(startDate);
-      if (!Number.isNaN(parsedStart.getTime())) {
-        computedStart = parsedStart;
-      }
-    }
-
-    if (endDate) {
-      const parsedEnd = new Date(endDate);
-      if (!Number.isNaN(parsedEnd.getTime())) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(String(endDate).trim())) {
-          parsedEnd.setUTCHours(23, 59, 59, 999);
-        }
-        computedEnd = parsedEnd;
-      }
-    }
-
-    if (computedStart || computedEnd) {
-      where.createdAt = {
-        ...(computedStart && { gte: computedStart }),
-        ...(computedEnd && { lte: computedEnd }),
-      };
-    }
-
-    if (search && String(search).trim()) {
-      const q = String(search).trim();
-      where.OR = [
-        { orderNumber: { contains: q, mode: 'insensitive' } },
-        { guestName: { contains: q, mode: 'insensitive' } },
-        { guestEmail: { contains: q, mode: 'insensitive' } },
-        { user: { fullName: { contains: q, mode: 'insensitive' } } },
-        { user: { email: { contains: q, mode: 'insensitive' } } },
-      ];
-    }
+    const where = buildAdminOrderWhereFilter({
+      status,
+      startDate,
+      endDate,
+      dateRange,
+      timeRange,
+      search,
+    });
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
@@ -1026,7 +872,10 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
     });
 
     if (status === 'CANCELLED' && existingOrder.status !== 'CANCELLED') {
-      invalidateStorefrontCache().catch(() => {});
+      const restoredProductIds = (existingOrder.items || []).map((i) => i.productId);
+      await syncOrderInventorySideEffects(restoredProductIds).catch(() => {
+        invalidateStorefrontCache().catch(() => {});
+      });
     }
 
     publishDomainEvent(

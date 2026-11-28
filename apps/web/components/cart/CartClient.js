@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   Minus,
@@ -63,7 +63,22 @@ export default function CartClient({ initialCart }) {
     window.dispatchEvent(new CustomEvent('aevo:cart-updated', { detail: { count } }));
   };
 
+  const loadErrorRef = useRef(t('cart.loadError'));
   useEffect(() => {
+    loadErrorRef.current = t('cart.loadError');
+  }, [t]);
+
+  useEffect(() => {
+    const hasLocalToken =
+      typeof window !== 'undefined' && Boolean(window.localStorage?.getItem('token'));
+    const shouldFetch = !initialCart || (hasLocalToken && !initialCart.userId);
+
+    if (!shouldFetch) {
+      broadcastCartCount(initialCart);
+      setLoading(false);
+      return undefined;
+    }
+
     let active = true;
     async function loadCart() {
       try {
@@ -76,7 +91,7 @@ export default function CartClient({ initialCart }) {
       } catch (err) {
         if (!active) return;
         console.error('Failed to load cart:', err);
-        setError(t('cart.loadError'));
+        setError(loadErrorRef.current);
       } finally {
         if (active) setLoading(false);
       }
@@ -85,7 +100,7 @@ export default function CartClient({ initialCart }) {
     return () => {
       active = false;
     };
-  }, [initialCart, t]);
+  }, [initialCart]);
 
   const handleUpdateQuantity = async (item, nextQty) => {
     if (!item || updatingItemId) return;
@@ -182,8 +197,12 @@ export default function CartClient({ initialCart }) {
     }
   };
 
-  const items = [...(cart?.items || [])].sort(
-    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  const items = useMemo(
+    () =>
+      [...(cart?.items || [])].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      ),
+    [cart?.items]
   );
   const subtotal =
     cart?.subtotal ??
