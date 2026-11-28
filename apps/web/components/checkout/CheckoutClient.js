@@ -23,6 +23,7 @@ import VnAddressSelector, {
   findMatchingProvince,
   findMatchingWard,
   formatVnAddress,
+  preloadVnAdminIndex,
 } from '../address/VnAddressSelector';
 
 const STEPS = [
@@ -111,6 +112,10 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
   const [shakeKey, setShakeKey] = useState(0);
 
   const triggerErrorShake = () => setShakeKey((k) => k + 1);
+
+  useEffect(() => {
+    preloadVnAdminIndex().catch(() => {});
+  }, []);
 
   useEffect(() => {
     let active = true;

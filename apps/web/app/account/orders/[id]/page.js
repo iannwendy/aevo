@@ -16,7 +16,7 @@ import { ordersApi } from '../../../../lib/api';
 import { formatPrice } from '../../../../lib/utils';
 import { useI18n } from '../../../../lib/i18n';
 import { formatAevoTitle } from '../../../../lib/i18n/dictionaries';
-import { formatVnAddress } from '../../../../components/address/VnAddressSelector';
+import { formatVnAddress } from '../../../../lib/vn-provinces-lite';
 
 function getStatusBadgeClass(status) {
   switch (status) {

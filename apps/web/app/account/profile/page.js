@@ -8,7 +8,7 @@ import { fetchProfile, postLogout, GOOGLE_AUTH_URL } from '@/lib/auth-client';
 import { updateProfile, changePassword } from '@/lib/account-client';
 import SiteHeader from '@/components/SiteHeader';
 import SiteFooter from '@/components/SiteFooter';
-import { formatVnAddress } from '@/components/address/VnAddressSelector';
+import { formatVnAddress } from '@/lib/vn-provinces-lite';
 import { useI18n } from '@/lib/i18n';
 
 /**
