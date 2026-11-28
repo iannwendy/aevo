@@ -167,11 +167,12 @@ export async function middleware(request) {
     }
 
     const secret = process.env.JWT_SECRET;
-    if (secret) {
-      const validSig = await verifyJwtHmacSha256(token, secret);
-      if (!validSig) {
-        return forbiddenAdminResponse(request);
-      }
+    if (!secret) {
+      return forbiddenAdminResponse(request);
+    }
+    const validSig = await verifyJwtHmacSha256(token, secret);
+    if (!validSig) {
+      return forbiddenAdminResponse(request);
     }
   }
 

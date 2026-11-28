@@ -144,7 +144,8 @@ async function main() {
       'docker-compose.yml passes JWT_SECRET and depends_on: api to elasticsearch container',
       async () => {
         const composeSrc = fs.readFileSync(path.join(ROOT_DIR, 'docker-compose.yml'), 'utf8');
-        const esBlock = composeSrc.split('\n  elasticsearch:\n')[1]?.split('# PostgreSQL')[0] || '';
+        const esBlock =
+          composeSrc.split(/\r?\n  elasticsearch:\r?\n/)[1]?.split('# PostgreSQL')[0] || '';
         assert.ok(
           esBlock.includes('JWT_SECRET='),
           'elasticsearch service in docker-compose.yml must include JWT_SECRET'

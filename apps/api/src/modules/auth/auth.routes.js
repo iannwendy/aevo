@@ -8,6 +8,7 @@ const {
   optionalAuth,
   signSessionToken,
   signResetToken,
+  invalidateAuthUserCache,
   RESET_TOKEN_SECRET,
 } = require('../../middleware/auth');
 const { rateLimit } = require('../../middleware/rateLimit');
@@ -254,7 +255,9 @@ router.post(
 // only expires a cookie whose attributes match, so mirror them here.
 router.post('/logout', optionalAuth, (req, res) => {
   if (req.user?.id) {
-    deleteSessionState(`auth:${req.user.id}`).catch(() => {});
+    invalidateAuthUserCache(req.user.id).catch(() => {});
+  } else {
+    deleteSessionState(`auth:anon`).catch(() => {});
   }
   const isSecure = Boolean(req.secure || req.headers?.['x-forwarded-proto'] === 'https');
   res.clearCookie('token', {
@@ -370,6 +373,8 @@ router.put(
           });
         }
       }
+
+      await invalidateAuthUserCache(req.user.id);
 
       const updatedUser = await prisma.user.findUnique({
         where: { id: req.user.id },

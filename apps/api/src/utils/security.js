@@ -6,10 +6,18 @@
  * - Null-byte injection (\0)
  * - HTML / XSS injection in emails and text fields
  * - CRLF header injection in emails
- * - Dangerous URI schemes (javascript:, vbscript:, data:text/html) in media URLs
+ * - Dangerous URI schemes (javascript:, vbscript:, data:text/html) and
+ *   cloud metadata / credentialed URL SSRF in media URLs
  */
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const BLOCKED_METADATA_HOSTS = new Set([
+  '169.254.169.254',
+  '100.100.100.200',
+  'metadata.google.internal',
+  'metadata.goog',
+  '[fd00:ec2::254]',
+]);
 
 function cleanValue(val, depth = 0) {
   if (depth > 10) return undefined;
@@ -17,10 +25,14 @@ function cleanValue(val, depth = 0) {
     // Strip null bytes which can truncate C/POSIX strings or bypass filters
     return val.replace(/\0/g, '');
   }
+  if (val instanceof Date) {
+    return new Date(val.getTime());
+  }
   if (Array.isArray(val)) {
     return val.map((item) => cleanValue(item, depth + 1));
   }
   if (val !== null && typeof val === 'object') {
+    if (Buffer.isBuffer(val)) return val;
     const out = {};
     for (const key of Object.keys(val)) {
       if (DANGEROUS_KEYS.has(key)) continue;
@@ -33,7 +45,7 @@ function cleanValue(val, depth = 0) {
 
 /**
  * Express middleware that strips prototype-pollution keys and null bytes
- * from req.body, req.query, and req.params.
+ * from req.body, req.query, and req.params while preserving Date/Buffer objects.
  */
 function sanitizeRequest(req, _res, next) {
   if (req.body && typeof req.body === 'object') {
@@ -65,7 +77,8 @@ function stripCrLf(input) {
 
 /**
  * Validates that an image URL does not use dangerous executable schemes
- * such as javascript:, vbscript:, or data:text/html.
+ * (javascript:, vbscript:, data:text/html), embedded credentials, or
+ * cloud instance metadata SSRF hosts.
  */
 function isSafeImageUrl(url) {
   if (typeof url !== 'string') return false;
@@ -92,7 +105,17 @@ function isSafeImageUrl(url) {
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (BLOCKED_METADATA_HOSTS.has(hostname) || hostname.startsWith('169.254.')) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }

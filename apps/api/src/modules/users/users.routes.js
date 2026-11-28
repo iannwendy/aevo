@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../../utils/prisma');
-const { authMiddleware, adminOnly } = require('../../middleware/auth');
-const { deleteSessionState } = require('../../utils/redis');
+const { authMiddleware, adminOnly, invalidateAuthUserCache } = require('../../middleware/auth');
 
 const MAX_ADDRESSES_PER_USER = 25;
 
@@ -442,6 +441,8 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       },
     });
 
+    await invalidateAuthUserCache(id);
+
     res.json(user);
   } catch (error) {
     if (error.code === 'P2002') {
@@ -463,6 +464,17 @@ router.put('/:id/ban', authMiddleware, adminOnly, async (req, res) => {
       return res.status(400).json({ error: 'Cannot ban your own admin account' });
     }
 
+    const existing = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    if (existing.role === 'ADMIN') {
+      return res.status(400).json({ error: 'Cannot ban an administrator account' });
+    }
+
     const user = await prisma.user.update({
       where: { id },
       data: { isActive: false },
@@ -475,7 +487,7 @@ router.put('/:id/ban', authMiddleware, adminOnly, async (req, res) => {
       },
     });
 
-    deleteSessionState(`auth:${id}`).catch(() => {});
+    await invalidateAuthUserCache(id);
 
     res.json({ message: 'User banned', ...user, user });
   } catch (error) {
@@ -502,6 +514,8 @@ router.put('/:id/unban', authMiddleware, adminOnly, async (req, res) => {
         isActive: true,
       },
     });
+
+    await invalidateAuthUserCache(id);
 
     res.json({ message: 'User unbanned', ...user, user });
   } catch (error) {

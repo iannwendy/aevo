@@ -12,7 +12,7 @@ services:
       - NODE_ENV=production
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:3001}
       - INTERNAL_API_URL=http://api:3001
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
     depends_on:
       api:
         condition: service_healthy
@@ -43,19 +43,21 @@ services:
       - PRODUCT_SERVICE_URL=http://product-service:3002
       - ORDER_SERVICE_URL=http://order-service:3003
       - USER_SERVICE_URL=http://user-service:3004
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-AQ.Ab8RN6JUyM8clSYfyJEH5zWnnTgwjluDR-1xZLIcwZOooAwCkA}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:3001}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-699562916647-lhh1cqbt00qmu2qf44qr8kcdeitkmslb.apps.googleusercontent.com}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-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}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - FACEBOOK_APP_ID=${FACEBOOK_APP_ID:-}
+      - FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET:-}
+      - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}
-      - SMTP_USER=${SMTP_USER:-baominh.internship@gmail.com}
-      - SMTP_PASS=${SMTP_PASS:-ewscrhryhmsndyxi}
-      - SMTP_FROM=${SMTP_FROM:-AEVO Store <baominh.internship@gmail.com>}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-AEVO Store <no-reply@aevo.io.vn>}
       - PORT=3001
     depends_on:
       db:
@@ -85,7 +87,7 @@ services:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
       - ELASTICSEARCH_URL=http://elasticsearch:9200
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
       - PORT=3002
     depends_on:
       api:
@@ -111,14 +113,14 @@ services:
       - INSTANCE_ID=order-service-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}
-      - SMTP_USER=${SMTP_USER:-baominh.internship@gmail.com}
-      - SMTP_PASS=${SMTP_PASS:-ewscrhryhmsndyxi}
-      - SMTP_FROM=${SMTP_FROM:-AEVO Store <baominh.internship@gmail.com>}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-AEVO Store <no-reply@aevo.io.vn>}
       - PORT=3003
     depends_on:
       api:
@@ -144,14 +146,14 @@ services:
       - INSTANCE_ID=user-service-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}
-      - SMTP_USER=${SMTP_USER:-baominh.internship@gmail.com}
-      - SMTP_PASS=${SMTP_PASS:-ewscrhryhmsndyxi}
-      - SMTP_FROM=${SMTP_FROM:-AEVO Store <baominh.internship@gmail.com>}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-AEVO Store <no-reply@aevo.io.vn>}
       - PORT=3004
     depends_on:
       api:
@@ -177,7 +179,7 @@ services:
       - INSTANCE_ID=es-node-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
       - PORT=9200
     depends_on:
       db:

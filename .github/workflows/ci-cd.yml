@@ -20,7 +20,6 @@ env:
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: postgres
   POSTGRES_DB: aevo
-  JWT_SECRET: aevo-ci-secret-key-2026
 
 jobs:
   # ============================================================================
@@ -68,6 +67,9 @@ jobs:
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.scale.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.microservices.yml config -q
+
+      - name: Run Security & Config Unit Verification
+        run: node --test apps/api/test/security-config.test.js
 
   # ============================================================================
   # STAGE 2: Build Verification & Automated End-to-End Testing (Run on PR & Push)
@@ -121,6 +123,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
+
+      - name: Generate ephemeral CI signing secret
+        run: |
+          echo "JWT_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: |
