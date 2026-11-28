@@ -12,7 +12,11 @@ const {
   JWT_SECRET,
 } = require('../../middleware/auth');
 const { rateLimit } = require('../../middleware/rateLimit');
-const { setSessionState, deleteSessionState } = require('../../utils/redis');
+const {
+  setSessionState,
+  deleteSessionState,
+  invalidateAnalyticsCache,
+} = require('../../utils/redis');
 const { asyncHandler } = require('../../middleware/asyncHandler');
 const { sendPasswordResetEmail, sendWelcomeAccountEmail } = require('../../services/mailer');
 const {
@@ -116,6 +120,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
+      invalidateAnalyticsCache().catch(() => {});
 
       return res.status(201).json({
         user: { ...publicUser(user), addresses: user.addresses },
@@ -189,6 +194,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
+      invalidateAnalyticsCache().catch(() => {});
       setSessionState(`auth:${user.id}`, {
         userId: user.id,
         role: user.role,

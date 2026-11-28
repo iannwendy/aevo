@@ -13,6 +13,7 @@ const {
   setSessionState,
   getSessionState,
   invalidateStorefrontCache,
+  invalidateAnalyticsCache,
 } = require('../../utils/redis');
 const {
   PAYMENT_METHODS,
@@ -544,11 +545,14 @@ router.post(
       ).catch((error) => console.error('Order confirmation email failed:', error));
     }
 
-    // Evict cached product detail & storefront feeds and sync Elasticsearch stock
+    // Evict cached product detail, storefront feeds & admin analytics and sync Elasticsearch stock
     const orderedProductIds = orderItems.map((oi) => oi.productId);
-    await syncOrderInventorySideEffects(orderedProductIds).catch(() => {
-      invalidateStorefrontCache().catch(() => {});
-    });
+    await Promise.all([
+      syncOrderInventorySideEffects(orderedProductIds).catch(() => {
+        invalidateStorefrontCache().catch(() => {});
+      }),
+      invalidateAnalyticsCache().catch(() => {}),
+    ]);
 
     // Publish asynchronous domain events over Redis Event Bus
     publishDomainEvent('ORDER_CREATED', {
@@ -877,6 +881,7 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
         invalidateStorefrontCache().catch(() => {});
       });
     }
+    invalidateAnalyticsCache().catch(() => {});
 
     publishDomainEvent(
       status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',

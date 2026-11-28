@@ -304,6 +304,10 @@ async function invalidateStorefrontCache(extraKeys = []) {
   ]);
 }
 
+async function invalidateAnalyticsCache() {
+  await invalidateCacheByPrefix('analytics:');
+}
+
 module.exports = {
   INSTANCE_ID,
   redisClient,
@@ -318,6 +322,7 @@ module.exports = {
   invalidateCacheByPrefix,
   STOREFRONT_CACHE_KEYS,
   invalidateStorefrontCache,
+  invalidateAnalyticsCache,
   publishSocketEvent,
   initSocketRedisBridge,
 };
