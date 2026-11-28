@@ -24,6 +24,7 @@
     "test:reviews-unit": "node --test apps/api/test/reviews-sentiment-opt.test.js",
     "test:orders-unit": "node --test apps/api/test/checkout-orders-opt.test.js",
     "test:analytics-unit": "node --test apps/api/test/analytics-admin-opt.test.js",
+    "test:ai-unit": "node --test apps/api/test/ai-modular-opt.test.js",
     "test:compliance": "node apps/api/test/compliance.e2e.js",
     "test:ux-ui": "node apps/api/test/ux-ui.e2e.js",
     "test:phase6": "node apps/api/test/phase6.e2e.js",

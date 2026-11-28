@@ -25,264 +25,9 @@ import {
 import { aiApi, cartApi } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { FALLBACK_PRODUCT_IMAGE, formatPrice, handleImageError } from '../../lib/utils';
+import { renderRichMarkdown } from './AiMarkdownRenderer';
 
 const STORAGE_KEY = 'aevo_ai_chat_history_v2';
-
-// Balance unclosed ** or ` tokens during live word-by-word streaming so raw syntax never flickers
-function normalizeStreamingInlineText(raw = '') {
-  let text = String(raw || '');
-  const boldCount = (text.match(/\*\*/g) || []).length;
-  if (boldCount % 2 === 1) {
-    text += '**';
-  }
-  const codeCount = (text.match(/`/g) || []).length;
-  if (codeCount % 2 === 1) {
-    text += '`';
-  }
-  return text;
-}
-
-function renderInlineFormatting(rawText, keyPrefix = 'inline') {
-  if (!rawText) return null;
-  const text = normalizeStreamingInlineText(rawText);
-  const pattern = /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-  const parts = String(text).split(pattern);
-
-  return parts.map((part, idx) => {
-    const key = `${keyPrefix}-${idx}`;
-    if (!part) return null;
-
-    if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
-      const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (match) {
-        return (
-          <Link
-            key={key}
-            href={match[2]}
-            className="font-medium underline underline-offset-2 hover:opacity-80 transition-opacity"
-          >
-            {match[1]}
-          </Link>
-        );
-      }
-    }
-
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return (
-        <code
-          key={key}
-          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-surface border border-border font-mono text-[11px] text-ink"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={key} className="font-semibold text-ink">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-
-    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
-      return (
-        <em key={key} className="italic text-secondary">
-          {part.slice(1, -1)}
-        </em>
-      );
-    }
-
-    return <span key={key}>{part}</span>;
-  });
-}
-
-function StreamingCursor() {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-block w-[6px] h-[13px] ml-1 align-middle bg-ink animate-pulse rounded-[1px]"
-    />
-  );
-}
-
-function renderRichMarkdown(markdownText = '', isStreaming = false) {
-  const lines = String(markdownText || '').split('\n');
-  const blocks = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const rawLine = lines[i];
-    const trimmed = rawLine.trim();
-
-    if (!trimmed) {
-      i += 1;
-      continue;
-    }
-
-    // 1. Markdown Table block (starts with | and next line is | --- |)
-    if (
-      trimmed.startsWith('|') &&
-      i + 1 < lines.length &&
-      lines[i + 1].trim().startsWith('|') &&
-      lines[i + 1].includes('---')
-    ) {
-      const cleanHeader = trimmed.endsWith('|') ? trimmed.slice(1, -1) : trimmed.slice(1);
-      const headerCells = cleanHeader.split('|').map((c) => c.trim());
-      i += 2; // Skip header and separator row
-      const bodyRows = [];
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
-        const rowTrim = lines[i].trim();
-        const cleanRow = rowTrim.endsWith('|') ? rowTrim.slice(1, -1) : rowTrim.slice(1);
-        const rowCells = cleanRow.split('|').map((c) => c.trim());
-        bodyRows.push(rowCells);
-        i += 1;
-      }
-
-      blocks.push(
-        <div
-          key={`tbl-${i}`}
-          className="my-2 overflow-x-auto rounded-xl border border-border bg-surface"
-        >
-          <table className="w-full text-left border-collapse text-[11px]">
-            <thead>
-              <tr className="border-b border-border bg-canvas">
-                {headerCells.map((hCell, cIdx) => (
-                  <th
-                    key={`th-${cIdx}`}
-                    className="px-2.5 py-2 font-semibold text-ink whitespace-nowrap"
-                  >
-                    {renderInlineFormatting(hCell, `th-${i}-${cIdx}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {bodyRows.map((row, rIdx) => (
-                <tr key={`tr-${rIdx}`} className="hover:bg-canvas/50 transition-colors">
-                  {row.map((cell, cIdx) => (
-                    <td key={`td-${rIdx}-${cIdx}`} className="px-2.5 py-1.5 text-ink align-top">
-                      {renderInlineFormatting(cell, `td-${i}-${rIdx}-${cIdx}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-      continue;
-    }
-
-    // Skip partial table header line while waiting for the separator line during streaming
-    if (isStreaming && trimmed.startsWith('|') && i === lines.length - 1) {
-      i += 1;
-      continue;
-    }
-
-    // 2. Headings (### or ####)
-    if (trimmed.startsWith('### ')) {
-      const isLast = isStreaming && i === lines.length - 1;
-      blocks.push(
-        <h4
-          key={`h3-${i}`}
-          className="text-[13px] font-semibold text-ink tracking-tight pt-1 pb-0.5"
-        >
-          {renderInlineFormatting(trimmed.slice(4), `h3-${i}`)}
-          {isLast && <StreamingCursor />}
-        </h4>
-      );
-      i += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('#### ')) {
-      const isLast = isStreaming && i === lines.length - 1;
-      blocks.push(
-        <h5
-          key={`h4-${i}`}
-          className="text-[11.5px] font-semibold uppercase tracking-wider text-secondary pt-1"
-        >
-          {renderInlineFormatting(trimmed.slice(5), `h4-${i}`)}
-          {isLast && <StreamingCursor />}
-        </h5>
-      );
-      i += 1;
-      continue;
-    }
-
-    // 3. Blockquote / Callout (> ...)
-    if (trimmed.startsWith('> ')) {
-      const isLast = isStreaming && i === lines.length - 1;
-      blocks.push(
-        <div
-          key={`quote-${i}`}
-          className="my-1.5 p-2.5 rounded-xl bg-surface border border-border text-[11.5px] text-ink leading-relaxed"
-        >
-          {renderInlineFormatting(trimmed.slice(2), `quote-${i}`)}
-          {isLast && <StreamingCursor />}
-        </div>
-      );
-      i += 1;
-      continue;
-    }
-
-    // 4. Unordered or Ordered List items
-    if (/^(\d+\.|-|•)\s+/.test(trimmed)) {
-      const listItems = [];
-      while (i < lines.length) {
-        const curRaw = lines[i];
-        const curTrim = curRaw.trim();
-        if (!curTrim) break;
-        if (/^(\d+\.|-|•)\s+/.test(curTrim)) {
-          const isSubItem = /^\s{2,}(-|•)\s+/.test(curRaw);
-          const cleanItem = curTrim.replace(/^(\d+\.|-|•)\s+/, '');
-          listItems.push({ text: cleanItem, isSubItem, lineIdx: i });
-          i += 1;
-        } else {
-          break;
-        }
-      }
-
-      blocks.push(
-        <ul key={`list-${i}`} className="space-y-1.5 my-1">
-          {listItems.map((item, idx) => {
-            const isLastItem =
-              isStreaming && idx === listItems.length - 1 && item.lineIdx === lines.length - 1;
-            return (
-              <li
-                key={`li-${item.lineIdx}`}
-                className={`flex items-start gap-2 text-[12.5px] leading-relaxed ${
-                  item.isSubItem ? 'pl-4 text-[11.5px] text-secondary' : 'text-ink'
-                }`}
-              >
-                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-ink/50 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  {renderInlineFormatting(item.text, `li-${item.lineIdx}`)}
-                  {isLastItem && <StreamingCursor />}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      );
-      continue;
-    }
-
-    // 5. Standard paragraph
-    const isLast = isStreaming && i === lines.length - 1;
-    blocks.push(
-      <p key={`p-${i}`} className="text-[12.5px] text-ink leading-relaxed">
-        {renderInlineFormatting(trimmed, `p-${i}`)}
-        {isLast && <StreamingCursor />}
-      </p>
-    );
-    i += 1;
-  }
-
-  return <div className="space-y-2">{blocks}</div>;
-}
 
 const ChatMessageBubble = memo(function ChatMessageBubble({
   msg,
@@ -349,7 +94,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
         </div>
       )}
 
-      {/* Product Recommendations Cards — Revealed AFTER text finishes streaming so it never pushes the streaming text out of view */}
+      {/* Product Recommendations Cards — Revealed AFTER text finishes streaming */}
       {!isStreaming && Array.isArray(msg.recommendations) && msg.recommendations.length > 0 && (
         <div data-testid="ai-chat-recommendations" className="space-y-2 pt-1 animate-fade-in">
           <div className="flex items-center justify-between px-1">
@@ -468,13 +213,34 @@ export default function AiAssistantWidget() {
   const [loading, setLoading] = useState(false);
   const [thinkingStep, setThinkingStep] = useState(0);
   const [messages, setMessages] = useState([]);
-  const [streamingState, setStreamingState] = useState(null); // { id, fullText, visibleText }
+  const [streamingState, setStreamingState] = useState(null); // { id, visibleText }
   const [suggestedPrompts, setSuggestedPrompts] = useState([]);
   const [copiedId, setCopiedId] = useState(null);
   const [addedMap, setAddedMap] = useState({});
+
   const feedRef = useRef(null);
   const streamRafRef = useRef(null);
   const isAutoScrollPinnedRef = useRef(true);
+  const streamingFullTextRef = useRef('');
+  const messagesRef = useRef(messages);
+  const inputRef = useRef(input);
+  const loadingRef = useRef(loading);
+
+  const productSlugMatch = pathname.match(/^\/products\/([^/?#]+)/);
+  const currentProductSlug = productSlugMatch ? decodeURIComponent(productSlugMatch[1]) : null;
+  const streamingId = streamingState?.id || null;
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    inputRef.current = input;
+  }, [input]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
 
   // Restore session conversation on mount
   useEffect(() => {
@@ -514,10 +280,9 @@ export default function AiAssistantWidget() {
 
   // 120Hz VSync-aligned word-by-word streaming engine (respects user scroll position!)
   useEffect(() => {
-    if (!streamingState) return;
+    if (!streamingId) return;
 
-    const { id, fullText } = streamingState;
-    // Tokenize into words while preserving exact whitespace & newlines
+    const fullText = streamingFullTextRef.current;
     const tokens = String(fullText || '').match(/\S+\s*/g) || [fullText];
     let currentIdx = 0;
     const wordsPerTick = tokens.length > 100 ? 3 : 2;
@@ -534,10 +299,9 @@ export default function AiAssistantWidget() {
         const nextSlice = tokens.slice(0, currentIdx).join('');
 
         setStreamingState((prev) =>
-          prev && prev.id === id ? { ...prev, visibleText: nextSlice } : prev
+          prev && prev.id === streamingId ? { ...prev, visibleText: nextSlice } : prev
         );
 
-        // Only follow the stream if the user hasn't scrolled up to read earlier lines
         if (feedRef.current && isAutoScrollPinnedRef.current) {
           feedRef.current.scrollTop = feedRef.current.scrollHeight;
         }
@@ -560,7 +324,7 @@ export default function AiAssistantWidget() {
         streamRafRef.current = null;
       }
     };
-  }, [streamingState?.id]);
+  }, [streamingId]);
 
   // Persist session conversation when messages change
   useEffect(() => {
@@ -580,21 +344,178 @@ export default function AiAssistantWidget() {
     }
   }, [open, loading]);
 
-  const handleFeedScroll = () => {
+  const handleFeedScroll = useCallback(() => {
     const el = feedRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     isAutoScrollPinnedRef.current = distanceFromBottom <= 45;
-  };
+  }, []);
 
-  const handleFeedWheel = (e) => {
+  const handleFeedWheel = useCallback((e) => {
     if (e.deltaY < 0) {
-      // User intentionally scrolled up — immediately unpin auto-scroll
       isAutoScrollPinnedRef.current = false;
     }
-  };
+  }, []);
+
+  const stopStreamingImmediately = useCallback(() => {
+    if (streamRafRef.current) {
+      cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+    setStreamingState(null);
+  }, []);
+
+  const handleResetChat = useCallback(() => {
+    stopStreamingImmediately();
+    isAutoScrollPinnedRef.current = true;
+    setMessages([]);
+    setSuggestedPrompts([]);
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, [stopStreamingImmediately]);
+
+  const handleCopyMessage = useCallback(async (msgId, rawText) => {
+    try {
+      await navigator.clipboard.writeText(rawText);
+      setCopiedId(msgId);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }, []);
+
+  const handleQuickAddToCart = useCallback(async (e, rec) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!rec.defaultVariantId) return;
+
+    try {
+      setAddedMap((prev) => {
+        if (prev[rec.id]) return prev;
+        return { ...prev, [rec.id]: 'loading' };
+      });
+      await cartApi.addItem({ variantId: rec.defaultVariantId, quantity: 1 });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aevo:cart-updated'));
+      }
+      setAddedMap((prev) => ({ ...prev, [rec.id]: 'done' }));
+      setTimeout(() => {
+        setAddedMap((prev) => ({ ...prev, [rec.id]: null }));
+      }, 2200);
+    } catch {
+      setAddedMap((prev) => ({ ...prev, [rec.id]: null }));
+    }
+  }, []);
+
+  const sendQuery = useCallback(
+    async (rawText) => {
+      const text = String(rawText ?? inputRef.current ?? '').trim();
+      if (!text || loadingRef.current) return;
+
+      stopStreamingImmediately();
+      isAutoScrollPinnedRef.current = true;
+
+      const userMsg = {
+        id: `user-${Date.now()}`,
+        role: 'user',
+        text,
+      };
+
+      const historyForApi = messagesRef.current.slice(-6).map((m) => ({
+        role: m.role,
+        text: m.text,
+        intent: m.intent,
+        recommendations: Array.isArray(m.recommendations)
+          ? m.recommendations.map((r) => ({
+              id: r.id,
+              name: r.name,
+              slug: r.slug,
+              categorySlug: r.categorySlug,
+              price: r.price,
+            }))
+          : [],
+      }));
+
+      setMessages((prev) => [...prev, userMsg]);
+      setInput('');
+      loadingRef.current = true;
+      setLoading(true);
+
+      const requestStart = Date.now();
+
+      try {
+        const res = await aiApi.chat({
+          message: text,
+          locale,
+          history: historyForApi,
+          pageContext: {
+            pathname,
+            productSlug: currentProductSlug,
+          },
+        });
+
+        const elapsed = Date.now() - requestStart;
+        if (elapsed < 380) {
+          await new Promise((r) => setTimeout(r, 380 - elapsed));
+        }
+
+        const data = res.data || {};
+        const botMsgId = `bot-${Date.now()}`;
+        const replyText = data.reply || '';
+        const botMsg = {
+          id: botMsgId,
+          role: 'assistant',
+          text: replyText,
+          actionBadge: data.actionBadge || null,
+          intent: data.intent || null,
+          recommendations: Array.isArray(data.recommendations) ? data.recommendations : [],
+        };
+
+        loadingRef.current = false;
+        setLoading(false);
+        if (replyText) {
+          streamingFullTextRef.current = replyText;
+          setStreamingState({
+            id: botMsgId,
+            visibleText: '',
+          });
+        }
+        setMessages((prev) => [...prev, botMsg]);
+        if (Array.isArray(data.suggestedPrompts) && data.suggestedPrompts.length > 0) {
+          setSuggestedPrompts(data.suggestedPrompts);
+        }
+      } catch {
+        loadingRef.current = false;
+        setLoading(false);
+        const errId = `err-${Date.now()}`;
+        const errText =
+          locale === 'vi'
+            ? 'Xin lỗi, trợ lý AI đang tạm bận. Vui lòng thử lại sau giây lát.'
+            : 'Sorry, the AI Hardware Advisor is momentarily busy. Please try again.';
+        streamingFullTextRef.current = errText;
+        setStreamingState({
+          id: errId,
+          visibleText: '',
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: errId,
+            role: 'assistant',
+            text: errText,
+            recommendations: [],
+          },
+        ]);
+      }
+    },
+    [locale, pathname, currentProductSlug, stopStreamingImmediately]
+  );
 
   // Hide on admin & auth pages so Admin remains strictly within specification
+  // (Placed strictly AFTER all React Hooks to guarantee Rules of Hooks across route changes)
   if (
     pathname.startsWith('/admin') ||
     pathname.startsWith('/login') ||
@@ -604,9 +525,6 @@ export default function AiAssistantWidget() {
   ) {
     return null;
   }
-
-  const productSlugMatch = pathname.match(/^\/products\/([^/?#]+)/);
-  const currentProductSlug = productSlugMatch ? decodeURIComponent(productSlugMatch[1]) : null;
 
   const thinkingLabels =
     locale === 'vi'
@@ -684,159 +602,6 @@ export default function AiAssistantWidget() {
             prompt: 'What are AEVO warranty, free shipping, and payment policies?',
           },
         ];
-
-  const stopStreamingImmediately = useCallback(() => {
-    if (streamRafRef.current) {
-      cancelAnimationFrame(streamRafRef.current);
-      streamRafRef.current = null;
-    }
-    setStreamingState(null);
-  }, []);
-
-  const handleResetChat = () => {
-    stopStreamingImmediately();
-    isAutoScrollPinnedRef.current = true;
-    setMessages([]);
-    setSuggestedPrompts([]);
-    try {
-      sessionStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleCopyMessage = useCallback(async (msgId, rawText) => {
-    try {
-      await navigator.clipboard.writeText(rawText);
-      setCopiedId(msgId);
-      setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  }, []);
-
-  const handleQuickAddToCart = useCallback(async (e, rec) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!rec.defaultVariantId) return;
-
-    try {
-      setAddedMap((prev) => {
-        if (prev[rec.id]) return prev;
-        return { ...prev, [rec.id]: 'loading' };
-      });
-      await cartApi.addItem({ variantId: rec.defaultVariantId, quantity: 1 });
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aevo:cart-updated'));
-      }
-      setAddedMap((prev) => ({ ...prev, [rec.id]: 'done' }));
-      setTimeout(() => {
-        setAddedMap((prev) => ({ ...prev, [rec.id]: null }));
-      }, 2200);
-    } catch {
-      setAddedMap((prev) => ({ ...prev, [rec.id]: null }));
-    }
-  }, []);
-
-  const sendQuery = async (rawText) => {
-    const text = String(rawText ?? input ?? '').trim();
-    if (!text || loading) return;
-
-    stopStreamingImmediately();
-    // Re-pin auto-scroll when the user sends a new query
-    isAutoScrollPinnedRef.current = true;
-
-    const userMsg = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      text,
-    };
-
-    const historyForApi = messages.slice(-6).map((m) => ({
-      role: m.role,
-      text: m.text,
-      intent: m.intent,
-      recommendations: Array.isArray(m.recommendations)
-        ? m.recommendations.map((r) => ({
-            id: r.id,
-            name: r.name,
-            slug: r.slug,
-            categorySlug: r.categorySlug,
-            price: r.price,
-          }))
-        : [],
-    }));
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    setLoading(true);
-
-    const requestStart = Date.now();
-
-    try {
-      const res = await aiApi.chat({
-        message: text,
-        locale,
-        history: historyForApi,
-        pageContext: {
-          pathname,
-          productSlug: currentProductSlug,
-        },
-      });
-
-      // Ensure a brief, natural thinking transition (~380ms) before word-by-word streaming starts
-      const elapsed = Date.now() - requestStart;
-      if (elapsed < 380) {
-        await new Promise((r) => setTimeout(r, 380 - elapsed));
-      }
-
-      const data = res.data || {};
-      const botMsgId = `bot-${Date.now()}`;
-      const replyText = data.reply || '';
-      const botMsg = {
-        id: botMsgId,
-        role: 'assistant',
-        text: replyText,
-        actionBadge: data.actionBadge || null,
-        intent: data.intent || null,
-        recommendations: Array.isArray(data.recommendations) ? data.recommendations : [],
-      };
-
-      setLoading(false);
-      if (replyText) {
-        setStreamingState({
-          id: botMsgId,
-          fullText: replyText,
-          visibleText: '',
-        });
-      }
-      setMessages((prev) => [...prev, botMsg]);
-      if (Array.isArray(data.suggestedPrompts) && data.suggestedPrompts.length > 0) {
-        setSuggestedPrompts(data.suggestedPrompts);
-      }
-    } catch {
-      setLoading(false);
-      const errId = `err-${Date.now()}`;
-      const errText =
-        locale === 'vi'
-          ? 'Xin lỗi, trợ lý AI đang tạm bận. Vui lòng thử lại sau giây lát.'
-          : 'Sorry, the AI Hardware Advisor is momentarily busy. Please try again.';
-      setStreamingState({
-        id: errId,
-        fullText: errText,
-        visibleText: '',
-      });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: errId,
-          role: 'assistant',
-          text: errText,
-          recommendations: [],
-        },
-      ]);
-    }
-  };
 
   return (
     <div className="fixed bottom-5 right-5 z-40" data-testid="ai-assistant-container">
@@ -955,9 +720,7 @@ export default function AiAssistantWidget() {
             ref={feedRef}
             onScroll={handleFeedScroll}
             onWheel={handleFeedWheel}
-            onTouchMove={() => {
-              handleFeedScroll();
-            }}
+            onTouchMove={handleFeedScroll}
             data-testid="ai-chatbot-messages"
             className={`flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5 ${
               expanded ? 'max-h-[480px]' : 'max-h-[380px]'
