@@ -21,7 +21,7 @@ import Pagination from './Pagination';
 import { productsApi, categoriesApi, aiApi } from '../../lib/api';
 import { FALLBACK_PRODUCT_IMAGE, formatPrice, handleImageError } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
-import { formatAevoTitle } from '../../lib/i18n/dictionaries';
+import { formatAevoTitle } from '../../lib/i18n/shared';
 
 const SORT_OPTIONS = [
   { value: 'newest', key: 'catalog.sortNewest' },

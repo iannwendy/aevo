@@ -17,7 +17,7 @@ import AdminShell from '../../../../components/admin/AdminShell';
 import { ordersApi } from '../../../../lib/api';
 import { formatPrice } from '../../../../lib/utils';
 import { useI18n } from '../../../../lib/i18n';
-import { formatAevoTitle } from '../../../../lib/i18n/dictionaries';
+import { formatAevoTitle } from '../../../../lib/i18n/shared';
 import { formatVnAddress } from '../../../../lib/vn-provinces-lite';
 
 const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'CANCELLED'];

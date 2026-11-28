@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '../lib/i18n';
-import { formatAevoTitle } from '../lib/i18n/dictionaries';
+import { formatAevoTitle } from '../lib/i18n/shared';
 
 const STATIC_ROUTE_TITLE_KEYS = {
   '/': 'pageTitles.home',

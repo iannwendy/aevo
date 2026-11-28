@@ -5,7 +5,11 @@ const prisma = require('../../utils/prisma');
 const { authMiddleware, adminOnly } = require('../../middleware/auth');
 const { isSafeImageUrl } = require('../../utils/security');
 const { publishDomainEvent } = require('../../utils/eventBus');
-const { getCacheValue, setCacheValue, invalidateCacheKeys } = require('../../utils/redis');
+const {
+  getCacheValue,
+  setCacheValue,
+  invalidateStorefrontCache,
+} = require('../../utils/redis');
 const {
   searchProductsWithElasticsearch,
   syncSingleProductToElasticsearch,
@@ -511,10 +515,17 @@ router.get('/filters', async (req, res) => {
   }
 });
 
-// Get new arrivals
+// Get new arrivals (with short-TTL Redis read-through cache)
 router.get('/new-arrivals', async (req, res) => {
   try {
     const take = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 8));
+    const cacheKey = `products:new-arrivals:${take}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
+
     const products = await prisma.product.findMany({
       where: { isActive: true, isNewArrival: true },
       orderBy: { createdAt: 'desc' },
@@ -537,17 +548,27 @@ router.get('/new-arrivals', async (req, res) => {
       },
     });
 
-    res.json(products.map(formatProductListItem));
+    const formatted = products.map(formatProductListItem);
+    await setCacheValue(cacheKey, formatted, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(formatted);
   } catch (error) {
     console.error('Get new arrivals error:', error);
     res.status(500).json({ error: 'Failed to fetch new arrivals' });
   }
 });
 
-// Get best sellers
+// Get best sellers (with short-TTL Redis read-through cache)
 router.get('/best-sellers', async (req, res) => {
   try {
     const take = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 8));
+    const cacheKey = `products:best-sellers:${take}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
+
     const products = await prisma.product.findMany({
       where: { isActive: true, isBestSeller: true },
       orderBy: { createdAt: 'desc' },
@@ -570,10 +591,152 @@ router.get('/best-sellers', async (req, res) => {
       },
     });
 
-    res.json(products.map(formatProductListItem));
+    const formatted = products.map(formatProductListItem);
+    await setCacheValue(cacheKey, formatted, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(formatted);
   } catch (error) {
     console.error('Get best sellers error:', error);
     res.status(500).json({ error: 'Failed to fetch best sellers' });
+  }
+});
+
+// Aggregated Homepage Feed (replaces 6 separate SSR/CSR requests with 1 cached payload)
+router.get('/home-feed', async (req, res) => {
+  try {
+    const cached = await getCacheValue('products:home-feed');
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
+
+    const cardInclude = {
+      category: true,
+      variants: {
+        where: { isActive: true },
+        orderBy: { price: 'asc' },
+      },
+      images: {
+        orderBy: { position: 'asc' },
+      },
+      tags: {
+        include: { tag: true },
+      },
+      reviews: {
+        select: { rating: true },
+      },
+    };
+
+    const showcaseSlugs = ['laptops', 'components', 'monitors'];
+    const showcaseLimit = 4;
+
+    const [
+      newArrivalsRows,
+      bestSellersRows,
+      categoriesRows,
+      ...showcaseResults
+    ] = await Promise.all([
+      prisma.product.findMany({
+        where: { isActive: true, isNewArrival: true },
+        orderBy: { createdAt: 'desc' },
+        take: 24,
+        include: cardInclude,
+      }),
+      prisma.product.findMany({
+        where: { isActive: true, isBestSeller: true },
+        orderBy: { createdAt: 'desc' },
+        take: 24,
+        include: cardInclude,
+      }),
+      prisma.category.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+        include: {
+          _count: {
+            select: { products: { where: { isActive: true } } },
+          },
+        },
+      }),
+      ...showcaseSlugs.flatMap((slug) => {
+        const catWhere = {
+          isActive: true,
+          category: { slug: { equals: slug, mode: 'insensitive' } },
+        };
+        return [
+          prisma.product.findMany({
+            where: catWhere,
+            orderBy: { createdAt: 'desc' },
+            take: showcaseLimit,
+            include: cardInclude,
+          }),
+          prisma.product.count({ where: catWhere }),
+        ];
+      }),
+    ]);
+
+    const categoryProducts = {};
+    showcaseSlugs.forEach((slug, idx) => {
+      const rows = showcaseResults[idx * 2] || [];
+      const total = Number(showcaseResults[idx * 2 + 1]) || 0;
+      categoryProducts[slug] = {
+        products: rows.map(formatProductListItem),
+        pagination: {
+          page: 1,
+          limit: showcaseLimit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / showcaseLimit)),
+        },
+      };
+    });
+
+    const payload = {
+      newArrivals: newArrivalsRows.map(formatProductListItem),
+      bestSellers: bestSellersRows.map(formatProductListItem),
+      categories: categoriesRows.map((c) => ({
+        ...c,
+        productCount: c._count?.products ?? 0,
+      })),
+      categoryProducts,
+    };
+
+    await setCacheValue('products:home-feed', payload, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(payload);
+  } catch (error) {
+    console.error('Get home feed error:', error);
+    res.status(500).json({ error: 'Failed to fetch homepage feed' });
+  }
+});
+
+// Slim Sitemap Index (projects only { slug, updatedAt } instead of hydrating variants/reviews)
+router.get('/sitemap', async (req, res) => {
+  try {
+    const cached = await getCacheValue('products:sitemap');
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
+
+    const [categories, products] = await Promise.all([
+      prisma.category.findMany({
+        where: { isActive: true },
+        select: { slug: true, updatedAt: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.product.findMany({
+        where: { isActive: true },
+        select: { slug: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      }),
+    ]);
+
+    const payload = { categories, products };
+    await setCacheValue('products:sitemap', payload, 60);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(payload);
+  } catch (error) {
+    console.error('Get sitemap index error:', error);
+    res.status(500).json({ error: 'Failed to fetch sitemap entries' });
   }
 });
 
@@ -689,7 +852,7 @@ async function updateVariantInventoryOrFields(req, res) {
       return variant;
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.json(updated);
   } catch (error) {
     console.error('Update variant error:', error);
@@ -727,7 +890,7 @@ router.delete('/variants/:variantId', authMiddleware, adminOnly, async (req, res
       return variant;
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.json({ message: 'Variant removed', isActive: false, ...updated, variant: updated });
   } catch (error) {
     console.error('Delete variant error:', error);
@@ -930,7 +1093,7 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
       });
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     syncSingleProductToElasticsearch(product.id).catch(() => {});
     publishDomainEvent('PRODUCT_CREATED', {
       productId: product.id,
@@ -1160,7 +1323,7 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       });
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     syncSingleProductToElasticsearch(product.id).catch(() => {});
     publishDomainEvent('PRODUCT_UPDATED', {
       productId: product.id,
@@ -1215,7 +1378,7 @@ router.post('/:id/variants', authMiddleware, adminOnly, async (req, res) => {
       return variant;
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.status(201).json(created);
   } catch (error) {
     console.error('Add variant error:', error);
@@ -1255,7 +1418,7 @@ router.delete('/:id/variants/:variantId', authMiddleware, adminOnly, async (req,
       return variant;
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.json({ message: 'Variant removed', isActive: false, ...updated, variant: updated });
   } catch (error) {
     console.error('Delete product variant error:', error);
@@ -1273,7 +1436,7 @@ router.delete('/:id', authMiddleware, adminOnly, async (req, res) => {
       data: { isActive: false },
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     syncSingleProductToElasticsearch(updated.id).catch(() => {});
     publishDomainEvent('PRODUCT_DELETED', {
       productId: updated.id,

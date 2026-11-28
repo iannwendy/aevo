@@ -255,6 +255,21 @@ async function initSocketRedisBridge(io) {
   }
 }
 
+const STOREFRONT_CACHE_KEYS = [
+  'categories:all',
+  'products:filters',
+  'products:home-feed',
+  'products:sitemap',
+  'products:new-arrivals:8',
+  'products:new-arrivals:24',
+  'products:best-sellers:8',
+  'products:best-sellers:24',
+];
+
+async function invalidateStorefrontCache(extraKeys = []) {
+  return invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]);
+}
+
 module.exports = {
   INSTANCE_ID,
   redisClient,
@@ -266,6 +281,8 @@ module.exports = {
   getCacheValue,
   setCacheValue,
   invalidateCacheKeys,
+  STOREFRONT_CACHE_KEYS,
+  invalidateStorefrontCache,
   publishSocketEvent,
   initSocketRedisBridge,
 };

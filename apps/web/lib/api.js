@@ -42,6 +42,7 @@ export const productsApi = {
   getAdminAll: (params) => apiClient.get('/products/admin/all', { params }),
   getNewArrivals: (params) => apiClient.get('/products/new-arrivals', { params }),
   getBestSellers: (params) => apiClient.get('/products/best-sellers', { params }),
+  getHomeFeed: () => apiClient.get('/products/home-feed'),
   getFilters: () => apiClient.get('/products/filters'),
   getById: (id) => apiClient.get(`/products/${id}`),
   getBySlug: (slug) => apiClient.get(`/products/slug/${slug}`),

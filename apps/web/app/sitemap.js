@@ -32,12 +32,20 @@ export default async function sitemap() {
     },
   ];
 
-  const [categoriesData, productsData] = await Promise.all([
-    fetchJsonSafe('/api/categories'),
-    fetchJsonSafe('/api/products?limit=500'),
-  ]);
+  // Prefer the slim Redis-cached /api/products/sitemap index ({ slug, updatedAt } only)
+  const slimIndex = await fetchJsonSafe('/api/products/sitemap');
+  let categories = Array.isArray(slimIndex?.categories) ? slimIndex.categories : null;
+  let products = Array.isArray(slimIndex?.products) ? slimIndex.products : null;
 
-  const categories = Array.isArray(categoriesData) ? categoriesData : [];
+  if (!categories || !products) {
+    const [categoriesData, productsData] = await Promise.all([
+      fetchJsonSafe('/api/categories'),
+      fetchJsonSafe('/api/products?limit=500'),
+    ]);
+    categories = Array.isArray(categoriesData) ? categoriesData : [];
+    products = Array.isArray(productsData?.products) ? productsData.products : [];
+  }
+
   for (const cat of categories) {
     if (cat?.slug) {
       entries.push({
@@ -49,7 +57,6 @@ export default async function sitemap() {
     }
   }
 
-  const products = Array.isArray(productsData?.products) ? productsData.products : [];
   for (const product of products) {
     if (product?.slug) {
       entries.push({

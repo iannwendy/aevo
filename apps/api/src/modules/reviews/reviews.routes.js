@@ -3,7 +3,7 @@ const router = express.Router();
 const prisma = require('../../utils/prisma');
 const { optionalAuth } = require('../../middleware/auth');
 const { rateLimit } = require('../../middleware/rateLimit');
-const { publishSocketEvent } = require('../../utils/redis');
+const { publishSocketEvent, invalidateStorefrontCache } = require('../../utils/redis');
 const { publishDomainEvent } = require('../../utils/eventBus');
 const {
   enrichReviewWithSentiment,
@@ -141,6 +141,7 @@ router.post(
     if (io) {
       io.to(`product-${productId}`).emit('new-review', enrichedReview);
     }
+    invalidateStorefrontCache().catch(() => {});
     publishSocketEvent('new-review', `product-${productId}`, enrichedReview).catch(() => {});
     publishDomainEvent('REVIEW_SUBMITTED', {
       reviewId: enrichedReview.id,
@@ -205,6 +206,7 @@ router.put('/:id', optionalAuth, async (req, res) => {
       },
     });
 
+    await invalidateStorefrontCache();
     res.json(review);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update review' });
@@ -232,6 +234,7 @@ router.delete('/:id', optionalAuth, async (req, res) => {
     }
 
     await prisma.review.delete({ where: { id } });
+    await invalidateStorefrontCache();
 
     res.json({ message: 'Review deleted' });
   } catch (error) {

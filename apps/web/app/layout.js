@@ -4,6 +4,7 @@ import { I18nProvider } from '../lib/i18n';
 import {
   LOCALE_COOKIE_NAME,
   normalizeLocale,
+  dictionaries,
   translate,
   formatAevoTitle,
 } from '../lib/i18n/dictionaries';
@@ -66,7 +67,10 @@ export default function RootLayout({ children }) {
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider>
-          <I18nProvider initialLocale={locale}>
+          <I18nProvider
+            initialLocale={locale}
+            initialMessages={locale === 'vi' ? dictionaries.vi : null}
+          >
             <PageTransition>{children}</PageTransition>
             <AiAssistantWidget />
           </I18nProvider>

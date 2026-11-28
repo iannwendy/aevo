@@ -23,7 +23,7 @@ import { API_URL, productsApi, cartApi, reviewsApi } from '../../lib/api';
 import { fetchProfile } from '../../lib/auth-client';
 import { FALLBACK_PRODUCT_IMAGE, formatPrice, handleImageError } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
-import { formatAevoTitle } from '../../lib/i18n/dictionaries';
+import { formatAevoTitle } from '../../lib/i18n/shared';
 
 function computeReviewStatsClient(reviews = []) {
   const rated = reviews.filter(
