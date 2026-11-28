@@ -82,12 +82,9 @@ export default async function ProductsCatalogPage({ searchParams = {} }) {
   if (!qs.has('limit')) {
     qs.set('limit', '12');
   }
+  qs.set('includeMeta', '1');
 
-  const [productsData, categoriesData, filterMetaData] = await Promise.all([
-    fetchJsonSafe(`/api/products?${qs.toString()}`),
-    fetchJsonSafe('/api/categories'),
-    fetchJsonSafe('/api/products/filters'),
-  ]);
+  const productsData = await fetchJsonSafe(`/api/products?${qs.toString()}`);
 
   const initialData = {
     products: productsData?.products || [],
@@ -97,8 +94,8 @@ export default async function ProductsCatalogPage({ searchParams = {} }) {
       total: productsData?.products?.length || 0,
       totalPages: 1,
     },
-    categories: Array.isArray(categoriesData) ? categoriesData : [],
-    filterMeta: filterMetaData || null,
+    categories: Array.isArray(productsData?.categories) ? productsData.categories : [],
+    filterMeta: productsData?.filterMeta || null,
   };
 
   const jsonLd = [

@@ -9,7 +9,11 @@ const { CLIENT_URL } = require('../../config/passport');
 const { generateOrderNumber } = require('../../utils/helpers');
 const { sendOrderConfirmationEmail } = require('../../services/mailer');
 const { publishDomainEvent } = require('../../utils/eventBus');
-const { setSessionState, getSessionState } = require('../../utils/redis');
+const {
+  setSessionState,
+  getSessionState,
+  invalidateStorefrontCache,
+} = require('../../utils/redis');
 
 const guestCredentialsByOrderNumber = new Map();
 const GUEST_CREDENTIALS_TTL_MS = 15 * 60 * 1000;
@@ -636,6 +640,9 @@ router.post(
       ).catch((error) => console.error('Order confirmation email failed:', error));
     }
 
+    // Evict cached product detail & storefront feeds since variant inventory changed
+    invalidateStorefrontCache().catch(() => {});
+
     // Publish asynchronous domain events over Redis Event Bus
     publishDomainEvent('ORDER_CREATED', {
       orderId: order.id,
@@ -1017,6 +1024,10 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
         include: ORDER_DETAIL_INCLUDE,
       });
     });
+
+    if (status === 'CANCELLED' && existingOrder.status !== 'CANCELLED') {
+      invalidateStorefrontCache().catch(() => {});
+    }
 
     publishDomainEvent(
       status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',

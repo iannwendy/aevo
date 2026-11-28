@@ -15,9 +15,16 @@ const {
   syncSingleProductToElasticsearch,
 } = require('../../utils/elasticsearch');
 const {
-  enrichReviewWithSentiment,
-  computeSentimentSummary,
-} = require('../../utils/sentiment');
+  PRODUCT_CARD_INCLUDE,
+  PRODUCT_DETAIL_INCLUDE,
+  loadBatchedReviewStatsMap,
+  resolveProductIdsMeetingMinRating,
+  formatProductListItem,
+  formatProductsWithBatchedStats,
+  formatProductDetail,
+  getCachedCategoriesWithCounts,
+  getCachedFilterMetadata,
+} = require('./products.service');
 
 function hasAtLeastFiveLines(text) {
   const nonEmptyLines = String(text || '')
@@ -25,61 +32,6 @@ function hasAtLeastFiveLines(text) {
     .map((line) => line.trim())
     .filter(Boolean);
   return nonEmptyLines.length >= 5;
-}
-
-function computeReviewStats(reviews = []) {
-  const ratings = reviews.filter((r) => typeof r.rating === 'number' && r.rating >= 1 && r.rating <= 5);
-  const avg = ratings.length
-    ? Number((ratings.reduce((sum, r) => sum + r.rating, 0) / ratings.length).toFixed(1))
-    : 0;
-  const ratingDistribution = {
-    5: ratings.filter((r) => r.rating === 5).length,
-    4: ratings.filter((r) => r.rating === 4).length,
-    3: ratings.filter((r) => r.rating === 3).length,
-    2: ratings.filter((r) => r.rating === 2).length,
-    1: ratings.filter((r) => r.rating === 1).length,
-  };
-  return {
-    averageRating: avg,
-    reviewCount: reviews.length,
-    ratingCount: ratings.length,
-    ratingDistribution,
-  };
-}
-
-function formatProductListItem(p) {
-  const stats = computeReviewStats(p.reviews || []);
-  const primaryImage = p.images?.find((img) => img.isPrimary) || p.images?.[0] || null;
-  const lowestVariant = p.variants?.[0] || null;
-  const totalInventory = (p.variants || []).reduce((sum, v) => sum + (v.inventory || 0), 0);
-  return {
-    id: p.id,
-    name: p.name,
-    slug: p.slug,
-    brand: p.brand,
-    description: p.description,
-    categoryId: p.categoryId,
-    category: p.category?.name || null,
-    categorySlug: p.category?.slug || null,
-    categoryObj: p.category || null,
-    price: lowestVariant?.price ?? p.minPrice ?? 0,
-    comparePrice: lowestVariant?.comparePrice ?? null,
-    minPrice: p.minPrice ?? lowestVariant?.price ?? 0,
-    image: primaryImage?.url || null,
-    images: p.images || [],
-    variants: p.variants || [],
-    tags: (p.tags || []).map((t) => t.tag || t),
-    averageRating: stats.averageRating,
-    reviewCount: stats.reviewCount,
-    ratingCount: stats.ratingCount,
-    inStock: (p.variants || []).some((v) => v.inventory > 0),
-    totalInventory,
-    isActive: p.isActive,
-    isNewArrival: p.isNewArrival,
-    isBestSeller: p.isBestSeller,
-    createdAt: p.createdAt,
-    updatedAt: p.updatedAt,
-  };
 }
 
 async function generateUniqueSlug(name, excludeProductId = null) {
@@ -130,14 +82,32 @@ async function listProductsHandler(req, res) {
       sort = 'newest',
       search,
       q,
+      includeMeta,
     } = req.query;
 
     const searchQuery = (search ?? q ?? '').toString().trim();
+    const wantsMeta = includeMeta === '1' || includeMeta === 'true';
+    const metaPromise = wantsMeta
+      ? Promise.all([
+          getCachedCategoriesWithCounts(prisma),
+          getCachedFilterMetadata(prisma),
+        ])
+      : null;
+
+    const attachOptionalMeta = async (payload) => {
+      if (!metaPromise) return payload;
+      const [catRes, filterRes] = await metaPromise;
+      return {
+        ...payload,
+        categories: catRes.data,
+        filterMeta: filterRes.data,
+      };
+    };
 
     // Optional Elasticsearch path when engine=es or fuzzy=true is requested
     if (req.query.engine === 'es' || req.query.engine === 'elasticsearch' || req.query.fuzzy === 'true') {
       const esRes = await searchProductsWithElasticsearch(req.query);
-      return res.json(esRes);
+      return res.json(await attachOptionalMeta(esRes));
     }
 
     const andConditions = [{ isActive: true }];
@@ -265,69 +235,51 @@ async function listProductsHandler(req, res) {
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 12));
     const parsedMinRating = minRating !== undefined && minRating !== '' ? Number(minRating) : null;
+    const skip = (pageNum - 1) * limitNum;
 
-    const include = {
-      category: true,
-      variants: {
-        where: { isActive: true },
-        orderBy: { price: 'asc' },
-      },
-      images: {
-        orderBy: { position: 'asc' },
-      },
-      tags: {
-        include: { tag: true },
-      },
-      reviews: {
-        select: { rating: true },
-      },
-    };
-
-    // When minRating filter is active, filter by computed rating before paginating
+    // Push minRating qualification down to SQL GROUP BY + HAVING instead of scanning the catalog in RAM
     if (parsedMinRating !== null && !Number.isNaN(parsedMinRating) && parsedMinRating > 0) {
-      const allMatches = await prisma.product.findMany({
-        where,
-        orderBy,
-        include,
-      });
-      const formattedAll = allMatches
-        .map(formatProductListItem)
-        .filter((item) => item.averageRating >= parsedMinRating);
-      const total = formattedAll.length;
-      if (total === 0 && searchQuery.length >= 2) {
-        const esFallback = await searchProductsWithElasticsearch({
-          ...req.query,
-          fuzzy: 'true',
-        });
-        if (esFallback?.products?.length > 0) {
-          return res.json(esFallback);
+      const qualifiedProductIds = await resolveProductIdsMeetingMinRating(
+        prisma,
+        parsedMinRating
+      );
+      if (qualifiedProductIds.length === 0) {
+        if (searchQuery.length >= 2) {
+          const esFallback = await searchProductsWithElasticsearch({
+            ...req.query,
+            fuzzy: 'true',
+          });
+          if (esFallback?.products?.length > 0) {
+            return res.json(await attachOptionalMeta(esFallback));
+          }
         }
+        return res.json(
+          await attachOptionalMeta({
+            products: [],
+            pagination: {
+              page: pageNum,
+              limit: limitNum,
+              total: 0,
+              totalPages: 1,
+            },
+          })
+        );
       }
-      const skip = (pageNum - 1) * limitNum;
-      const paged = formattedAll.slice(skip, skip + limitNum);
-
-      return res.json({
-        products: paged,
-        pagination: {
-          page: pageNum,
-          limit: limitNum,
-          total,
-          totalPages: Math.max(1, Math.ceil(total / limitNum)),
-        },
-      });
+      andConditions.push({ id: { in: qualifiedProductIds } });
     }
 
-    const skip = (pageNum - 1) * limitNum;
+    const effectiveWhere =
+      andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
 
     const [products, total] = await Promise.all([
       prisma.product.findMany({
-        where,
+        where: effectiveWhere,
         orderBy,
         skip,
         take: limitNum,
-        include,
+        include: PRODUCT_CARD_INCLUDE,
       }),
-      prisma.product.count({ where }),
+      prisma.product.count({ where: effectiveWhere }),
     ]);
 
     if (total === 0 && searchQuery.length >= 2) {
@@ -336,19 +288,23 @@ async function listProductsHandler(req, res) {
         fuzzy: 'true',
       });
       if (esFallback?.products?.length > 0) {
-        return res.json(esFallback);
+        return res.json(await attachOptionalMeta(esFallback));
       }
     }
 
-    res.json({
-      products: products.map(formatProductListItem),
-      pagination: {
-        page: pageNum,
-        limit: limitNum,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / limitNum)),
-      },
-    });
+    const formattedProducts = await formatProductsWithBatchedStats(prisma, products);
+
+    res.json(
+      await attachOptionalMeta({
+        products: formattedProducts,
+        pagination: {
+          page: pageNum,
+          limit: limitNum,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limitNum)),
+        },
+      })
+    );
   } catch (error) {
     console.error('Get products error:', error);
     res.status(500).json({ error: 'Failed to fetch products' });
@@ -423,28 +379,15 @@ router.get('/admin/all', authMiddleware, adminOnly, async (req, res) => {
         orderBy: { createdAt: 'desc' },
         skip,
         take: limitNum,
-        include: {
-          category: true,
-          variants: {
-            where: { isActive: true },
-            orderBy: { price: 'asc' },
-          },
-          images: {
-            orderBy: { position: 'asc' },
-          },
-          tags: {
-            include: { tag: true },
-          },
-          reviews: {
-            select: { rating: true },
-          },
-        },
+        include: PRODUCT_CARD_INCLUDE,
       }),
       prisma.product.count({ where }),
     ]);
 
+    const formattedProducts = await formatProductsWithBatchedStats(prisma, products);
+
     res.json({
-      products: products.map(formatProductListItem),
+      products: formattedProducts,
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -461,54 +404,9 @@ router.get('/admin/all', authMiddleware, adminOnly, async (req, res) => {
 // Get available filter metadata (brands, tags, price bounds)
 router.get('/filters', async (req, res) => {
   try {
-    const cached = await getCacheValue('products:filters');
-    if (cached) {
-      res.setHeader('X-Cache', 'HIT');
-      return res.json(cached);
-    }
-
-    const [brandRows, priceAgg, tags] = await Promise.all([
-      prisma.product.findMany({
-        where: { isActive: true },
-        distinct: ['brand'],
-        select: { brand: true },
-      }),
-      prisma.product.aggregate({
-        where: { isActive: true },
-        _min: { minPrice: true },
-        _max: { minPrice: true },
-      }),
-      prisma.productTag.findMany({
-        orderBy: { name: 'asc' },
-      }),
-    ]);
-
-    const brandMap = new Map();
-    for (const p of brandRows) {
-      if (p.brand) {
-        const key = p.brand.toLowerCase();
-        if (!brandMap.has(key)) {
-          brandMap.set(key, p.brand);
-        }
-      }
-    }
-
-    const brands = Array.from(brandMap.values()).sort((a, b) => a.localeCompare(b));
-    const min = priceAgg._min?.minPrice ?? 0;
-    const max = priceAgg._max?.minPrice ?? 0;
-
-    const payload = {
-      brands,
-      tags,
-      priceRange: {
-        min,
-        max,
-      },
-    };
-
-    await setCacheValue('products:filters', payload, 30);
-    res.setHeader('X-Cache', 'MISS');
-    res.json(payload);
+    const { data, cacheHit } = await getCachedFilterMetadata(prisma);
+    res.setHeader('X-Cache', cacheHit ? 'HIT' : 'MISS');
+    res.json(data);
   } catch (error) {
     console.error('Get product filters error:', error);
     res.status(500).json({ error: 'Failed to fetch product filters' });
@@ -530,25 +428,10 @@ router.get('/new-arrivals', async (req, res) => {
       where: { isActive: true, isNewArrival: true },
       orderBy: { createdAt: 'desc' },
       take,
-      include: {
-        category: true,
-        variants: {
-          where: { isActive: true },
-          orderBy: { price: 'asc' },
-        },
-        images: {
-          orderBy: { position: 'asc' },
-        },
-        tags: {
-          include: { tag: true },
-        },
-        reviews: {
-          select: { rating: true },
-        },
-      },
+      include: PRODUCT_CARD_INCLUDE,
     });
 
-    const formatted = products.map(formatProductListItem);
+    const formatted = await formatProductsWithBatchedStats(prisma, products);
     await setCacheValue(cacheKey, formatted, 30);
     res.setHeader('X-Cache', 'MISS');
     res.json(formatted);
@@ -573,25 +456,10 @@ router.get('/best-sellers', async (req, res) => {
       where: { isActive: true, isBestSeller: true },
       orderBy: { createdAt: 'desc' },
       take,
-      include: {
-        category: true,
-        variants: {
-          where: { isActive: true },
-          orderBy: { price: 'asc' },
-        },
-        images: {
-          orderBy: { position: 'asc' },
-        },
-        tags: {
-          include: { tag: true },
-        },
-        reviews: {
-          select: { rating: true },
-        },
-      },
+      include: PRODUCT_CARD_INCLUDE,
     });
 
-    const formatted = products.map(formatProductListItem);
+    const formatted = await formatProductsWithBatchedStats(prisma, products);
     await setCacheValue(cacheKey, formatted, 30);
     res.setHeader('X-Cache', 'MISS');
     res.json(formatted);
@@ -610,23 +478,6 @@ router.get('/home-feed', async (req, res) => {
       return res.json(cached);
     }
 
-    const cardInclude = {
-      category: true,
-      variants: {
-        where: { isActive: true },
-        orderBy: { price: 'asc' },
-      },
-      images: {
-        orderBy: { position: 'asc' },
-      },
-      tags: {
-        include: { tag: true },
-      },
-      reviews: {
-        select: { rating: true },
-      },
-    };
-
     const showcaseSlugs = ['laptops', 'components', 'monitors'];
     const showcaseLimit = 4;
 
@@ -640,13 +491,13 @@ router.get('/home-feed', async (req, res) => {
         where: { isActive: true, isNewArrival: true },
         orderBy: { createdAt: 'desc' },
         take: 24,
-        include: cardInclude,
+        include: PRODUCT_CARD_INCLUDE,
       }),
       prisma.product.findMany({
         where: { isActive: true, isBestSeller: true },
         orderBy: { createdAt: 'desc' },
         take: 24,
-        include: cardInclude,
+        include: PRODUCT_CARD_INCLUDE,
       }),
       prisma.category.findMany({
         where: { isActive: true },
@@ -667,19 +518,34 @@ router.get('/home-feed', async (req, res) => {
             where: catWhere,
             orderBy: { createdAt: 'desc' },
             take: showcaseLimit,
-            include: cardInclude,
+            include: PRODUCT_CARD_INCLUDE,
           }),
           prisma.product.count({ where: catWhere }),
         ];
       }),
     ]);
 
+    const allFeedRows = [
+      ...newArrivalsRows,
+      ...bestSellersRows,
+      ...showcaseSlugs.flatMap((_, idx) => showcaseResults[idx * 2] || []),
+    ];
+    const idsNeedingStats = allFeedRows
+      .filter((p) => !Array.isArray(p?.reviews))
+      .map((p) => p.id);
+    const statsMap =
+      idsNeedingStats.length > 0
+        ? await loadBatchedReviewStatsMap(prisma, idsNeedingStats)
+        : new Map();
+    const mapWithStats = (rows = []) =>
+      rows.map((p) => formatProductListItem(p, statsMap.get(p.id) || null));
+
     const categoryProducts = {};
     showcaseSlugs.forEach((slug, idx) => {
       const rows = showcaseResults[idx * 2] || [];
       const total = Number(showcaseResults[idx * 2 + 1]) || 0;
       categoryProducts[slug] = {
-        products: rows.map(formatProductListItem),
+        products: mapWithStats(rows),
         pagination: {
           page: 1,
           limit: showcaseLimit,
@@ -690,8 +556,8 @@ router.get('/home-feed', async (req, res) => {
     });
 
     const payload = {
-      newArrivals: newArrivalsRows.map(formatProductListItem),
-      bestSellers: bestSellersRows.map(formatProductListItem),
+      newArrivals: mapWithStats(newArrivalsRows),
+      bestSellers: mapWithStats(bestSellersRows),
       categories: categoriesRows.map((c) => ({
         ...c,
         productCount: c._count?.products ?? 0,
@@ -740,59 +606,30 @@ router.get('/sitemap', async (req, res) => {
   }
 });
 
-function formatProductDetail(product) {
-  const enrichedReviews = (product.reviews || []).map(enrichReviewWithSentiment);
-  const stats = computeReviewStats(enrichedReviews);
-  const sentimentSummary = computeSentimentSummary(enrichedReviews);
-  const lowestVariant = product.variants?.[0] || null;
-  const primaryImage = product.images?.find((img) => img.isPrimary) || product.images?.[0] || null;
-
-  return {
-    ...product,
-    reviews: enrichedReviews,
-    price: lowestVariant?.price ?? product.minPrice ?? 0,
-    comparePrice: lowestVariant?.comparePrice ?? null,
-    image: primaryImage?.url || null,
-    tagList: (product.tags || []).map((t) => t.tag || t),
-    averageRating: stats.averageRating,
-    reviewCount: stats.reviewCount,
-    ratingCount: stats.ratingCount,
-    ratingDistribution: stats.ratingDistribution,
-    sentimentSummary,
-  };
-}
-
-// Get product by slug
+// Get product by slug (with short-TTL Redis read-through cache, evicted on product/review/order mutations)
 router.get('/slug/:slug', async (req, res) => {
   try {
-    const { slug } = req.params;
+    const rawSlug = String(req.params.slug || '').trim();
+    const cacheKey = `products:detail:slug:${rawSlug.toLowerCase()}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
 
     const product = await prisma.product.findUnique({
-      where: { slug },
-      include: {
-        category: true,
-        variants: {
-          where: { isActive: true },
-          orderBy: { price: 'asc' },
-        },
-        images: {
-          orderBy: { position: 'asc' },
-        },
-        tags: {
-          include: { tag: true },
-        },
-        reviews: {
-          include: { user: { select: { id: true, fullName: true } } },
-          orderBy: { createdAt: 'desc' },
-        },
-      },
+      where: { slug: rawSlug },
+      include: PRODUCT_DETAIL_INCLUDE,
     });
 
     if (!product || !product.isActive) {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    res.json(formatProductDetail(product));
+    const formatted = formatProductDetail(product);
+    await setCacheValue(cacheKey, formatted, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(formatted);
   } catch (error) {
     console.error('Get product by slug error:', error);
     res.status(500).json({ error: 'Failed to fetch product' });
@@ -898,37 +735,30 @@ router.delete('/variants/:variantId', authMiddleware, adminOnly, async (req, res
   }
 });
 
-// Get single product by ID
+// Get single product by ID (with short-TTL Redis read-through cache)
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const cacheKey = `products:detail:id:${id}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
 
     const product = await prisma.product.findUnique({
       where: { id },
-      include: {
-        category: true,
-        variants: {
-          where: { isActive: true },
-          orderBy: { price: 'asc' },
-        },
-        images: {
-          orderBy: { position: 'asc' },
-        },
-        tags: {
-          include: { tag: true },
-        },
-        reviews: {
-          include: { user: { select: { id: true, fullName: true } } },
-          orderBy: { createdAt: 'desc' },
-        },
-      },
+      include: PRODUCT_DETAIL_INCLUDE,
     });
 
     if (!product || !product.isActive) {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    res.json(formatProductDetail(product));
+    const formatted = formatProductDetail(product);
+    await setCacheValue(cacheKey, formatted, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(formatted);
   } catch (error) {
     console.error('Get product error:', error);
     res.status(500).json({ error: 'Failed to fetch product' });

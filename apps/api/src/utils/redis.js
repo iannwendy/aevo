@@ -201,6 +201,36 @@ async function invalidateCacheKeys(keys = []) {
   }
 }
 
+async function invalidateCacheByPrefix(prefix) {
+  if (!prefix) return;
+  const fullPrefix = `aevo:cache:${prefix}`;
+  for (const key of memoryStore.keys()) {
+    if (key.startsWith(fullPrefix)) {
+      memoryStore.delete(key);
+    }
+  }
+  if (isRedisReady()) {
+    try {
+      let cursor = '0';
+      do {
+        const [nextCursor, matchedKeys] = await redisClient.scan(
+          cursor,
+          'MATCH',
+          `${fullPrefix}*`,
+          'COUNT',
+          100
+        );
+        cursor = String(nextCursor);
+        if (Array.isArray(matchedKeys) && matchedKeys.length > 0) {
+          await redisClient.del(...matchedKeys);
+        }
+      } while (cursor !== '0');
+    } catch {
+      // Ignore Redis scan/del errors; memory fallback already cleared
+    }
+  }
+}
+
 /**
  * Publish a Socket.IO event across all API instances via Redis Pub/Sub.
  */
@@ -267,7 +297,10 @@ const STOREFRONT_CACHE_KEYS = [
 ];
 
 async function invalidateStorefrontCache(extraKeys = []) {
-  return invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]);
+  await Promise.all([
+    invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]),
+    invalidateCacheByPrefix('products:detail:'),
+  ]);
 }
 
 module.exports = {
@@ -281,6 +314,7 @@ module.exports = {
   getCacheValue,
   setCacheValue,
   invalidateCacheKeys,
+  invalidateCacheByPrefix,
   STOREFRONT_CACHE_KEYS,
   invalidateStorefrontCache,
   publishSocketEvent,
