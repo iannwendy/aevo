@@ -49,7 +49,12 @@ async function startElasticsearchNode() {
     })
   );
   app.use(express.json({ limit: '2mb' }));
+  app.use('/_bulk', express.text({ type: 'application/x-ndjson', limit: '4mb' }));
   app.use(sanitizeRequest);
+  app.use((req, res, next) => {
+    res.setHeader('X-Aevo-Es-Node', '1');
+    next();
+  });
 
   // Initial sync from PostgreSQL on startup
   syncAllProductsToElasticsearch().catch(() => {});
@@ -106,6 +111,26 @@ async function startElasticsearchNode() {
     }
     return next();
   };
+
+  app.post('/_bulk', requireInternalSyncAuth, (req, res) => {
+    const raw = typeof req.body === 'string' ? req.body : '';
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    let indexed = 0;
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      try {
+        const meta = JSON.parse(lines[i]);
+        const doc = JSON.parse(lines[i + 1]);
+        const docId = meta?.index?._id || doc?.id;
+        if (docId) {
+          localIndex.indexDocument(docId, { ...doc, id: docId });
+          indexed += 1;
+        }
+      } catch {
+        // Ignore malformed bulk pair
+      }
+    }
+    res.json({ took: 1, errors: false, indexed, total: localIndex.documents.size });
+  });
 
   app.post('/:index/_bulk_sync', requireInternalSyncAuth, (req, res) => {
     const docs = Array.isArray(req.body?.documents) ? req.body.documents.slice(0, 1000) : [];

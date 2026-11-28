@@ -301,7 +301,12 @@ async function invalidateStorefrontCache(extraKeys = []) {
     invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]),
     invalidateCacheByPrefix('products:detail:'),
     invalidateCacheByPrefix('reviews:product:'),
+    invalidateCacheByPrefix('search:'),
   ]);
+}
+
+async function invalidateSearchCache() {
+  await invalidateCacheByPrefix('search:');
 }
 
 async function invalidateAnalyticsCache() {
@@ -322,6 +327,7 @@ module.exports = {
   invalidateCacheByPrefix,
   STOREFRONT_CACHE_KEYS,
   invalidateStorefrontCache,
+  invalidateSearchCache,
   invalidateAnalyticsCache,
   publishSocketEvent,
   initSocketRedisBridge,
