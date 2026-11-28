@@ -174,6 +174,18 @@ export default function ProductDetailClient({
       });
     });
 
+    socket.on('review-updated', (updatedReview) => {
+      if (!updatedReview || updatedReview.productId !== product.id) return;
+      setReviews((prev) =>
+        prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
+      );
+    });
+
+    socket.on('review-deleted', (deletedPayload) => {
+      if (!deletedPayload?.id || deletedPayload.productId !== product.id) return;
+      setReviews((prev) => prev.filter((r) => r.id !== deletedPayload.id));
+    });
+
     const connectTimer = setTimeout(() => {
       socket.connect();
     }, 60);

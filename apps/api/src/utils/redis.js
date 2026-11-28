@@ -300,6 +300,7 @@ async function invalidateStorefrontCache(extraKeys = []) {
   await Promise.all([
     invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]),
     invalidateCacheByPrefix('products:detail:'),
+    invalidateCacheByPrefix('reviews:product:'),
   ]);
 }
 

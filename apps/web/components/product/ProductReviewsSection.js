@@ -10,10 +10,20 @@ const POS_PATTERN =
   /(excellent|great|good|solid|fast|smooth|quiet|cool|crisp|worth|recommend|love|best|tuyệt vời|xuất sắc|rất tốt|đáng tiền|hài lòng|mượt|nhanh|mát|êm|sắc nét|đẹp|chắc chắn|tốt|ngon)/i;
 const NEG_PATTERN =
   /(terrible|awful|worst|defective|broken|overheat|noisy|slow|lag|disappointed|bad|poor|thất vọng|tệ|kém|lỗi|hỏng|quá nóng|ồn|giật|chậm|không đáng)/i;
+const NEGATED_NEG_PATTERN =
+  /\b(not|no|never|không|chẳng|chưa)\s+(quá\s+)?(bad|poor|hot|noisy|loud|slow|lag|nóng|ồn|lỗi|giật|chậm|tệ)\b/i;
+const NEGATED_POS_PATTERN =
+  /\b(not|no|never|không|chẳng|chưa)\s+(rất\s+)?(good|great|worth|fast|smooth|quiet|tốt|ngon|đẹp|mượt|nhanh|mát|êm|hài lòng)\b/i;
 
 function resolveReviewSentiment(rev) {
   if (rev?.sentiment?.label) return rev.sentiment;
   const text = String(rev?.comment || '').toLowerCase();
+  if (NEGATED_POS_PATTERN.test(text)) {
+    return { label: 'NEGATIVE', score: -0.55 };
+  }
+  if (NEGATED_NEG_PATTERN.test(text)) {
+    return { label: 'POSITIVE', score: 0.55 };
+  }
   if (NEG_PATTERN.test(text) || (typeof rev?.rating === 'number' && rev.rating <= 2)) {
     return { label: 'NEGATIVE', score: -0.6 };
   }
