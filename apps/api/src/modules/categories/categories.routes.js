@@ -46,6 +46,12 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const cacheKey = `categories:detail:${String(id).trim().toLowerCase()}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
 
     const category = await prisma.category.findFirst({
       where: {
@@ -74,7 +80,7 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Category not found' });
     }
 
-    res.json({
+    const payload = {
       ...category,
       products: category.products.map((p) => {
         const primary = p.images?.find((img) => img.isPrimary) || p.images?.[0] || null;
@@ -88,7 +94,11 @@ router.get('/:id', async (req, res) => {
           image: primary?.url || null,
         };
       }),
-    });
+    };
+
+    await setCacheValue(cacheKey, payload, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(payload);
   } catch (error) {
     console.error('Get category error:', error);
     res.status(500).json({ error: 'Failed to fetch category' });

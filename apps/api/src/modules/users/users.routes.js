@@ -231,7 +231,7 @@ router.get('/', authMiddleware, adminOnly, async (req, res) => {
 
     const where = {};
     if (search && String(search).trim()) {
-      const q = String(search).trim();
+      const q = String(search).trim().slice(0, 120);
       where.OR = [
         { email: { contains: q, mode: 'insensitive' } },
         { fullName: { contains: q, mode: 'insensitive' } },
@@ -374,71 +374,78 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       return res.status(400).json({ error: 'Invalid email address format' });
     }
 
-    await prisma.user.update({
-      where: { id },
-      data: {
-        ...(fullName !== undefined &&
-          String(fullName).trim() && { fullName: updatedFullName }),
-        ...(cleanEmail && { email: cleanEmail }),
-        ...(role !== undefined &&
-          role === 'CUSTOMER' &&
-          id !== req.user.id && { role: 'CUSTOMER' }),
-        ...(isActive !== undefined && { isActive: Boolean(isActive) }),
-        ...(loyaltyPoints !== undefined &&
-          Number.isFinite(Number(loyaltyPoints)) && {
-            loyaltyPoints: Math.min(100000000, Math.max(0, parseInt(loyaltyPoints, 10) || 0)),
-          }),
-      },
-    });
-
     const cleanPhone = typeof phone === 'string' ? phone.trim() : undefined;
     const cleanAddress = typeof address === 'string' ? address.trim() : undefined;
     const cleanWard = typeof ward === 'string' && ward.trim() ? ward.trim() : undefined;
     const cleanCity = typeof city === 'string' && city.trim() ? city.trim() : undefined;
 
-    if (cleanPhone !== undefined || cleanAddress !== undefined || cleanWard !== undefined || cleanCity !== undefined) {
-      const defaultAddr =
-        existingUser.addresses.find((a) => a.isDefault) || existingUser.addresses[0];
-      if (defaultAddr) {
-        await prisma.address.update({
-          where: { id: defaultAddr.id },
-          data: {
-            fullName: updatedFullName,
-            ...(cleanPhone !== undefined && { phone: cleanPhone }),
-            ...(cleanAddress !== undefined && cleanAddress && { address: cleanAddress }),
-            ...(cleanWard !== undefined && { ward: cleanWard, district: null }),
-            ...(cleanCity !== undefined && { city: cleanCity }),
-            isDefault: true,
-          },
-        });
-      } else if (cleanPhone || cleanAddress) {
-        await prisma.address.create({
-          data: {
-            userId: id,
-            fullName: updatedFullName,
-            phone: cleanPhone || '',
-            address: cleanAddress || 'Thành phố Hồ Chí Minh',
-            ward: cleanWard || null,
-            district: null,
-            city: cleanCity || 'Thành phố Hồ Chí Minh',
-            isDefault: true,
-          },
-        });
-      }
-    }
+    const user = await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          ...(fullName !== undefined &&
+            String(fullName).trim() && { fullName: updatedFullName }),
+          ...(cleanEmail && { email: cleanEmail }),
+          ...(role !== undefined &&
+            role === 'CUSTOMER' &&
+            id !== req.user.id && { role: 'CUSTOMER' }),
+          ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+          ...(loyaltyPoints !== undefined &&
+            Number.isFinite(Number(loyaltyPoints)) && {
+              loyaltyPoints: Math.min(100000000, Math.max(0, parseInt(loyaltyPoints, 10) || 0)),
+            }),
+        },
+      });
 
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        isActive: true,
-        loyaltyPoints: true,
-        createdAt: true,
-        addresses: true,
-      },
+      if (
+        cleanPhone !== undefined ||
+        cleanAddress !== undefined ||
+        cleanWard !== undefined ||
+        cleanCity !== undefined
+      ) {
+        const defaultAddr =
+          existingUser.addresses.find((a) => a.isDefault) || existingUser.addresses[0];
+        if (defaultAddr) {
+          await tx.address.update({
+            where: { id: defaultAddr.id },
+            data: {
+              fullName: updatedFullName,
+              ...(cleanPhone !== undefined && { phone: cleanPhone }),
+              ...(cleanAddress !== undefined && cleanAddress && { address: cleanAddress }),
+              ...(cleanWard !== undefined && { ward: cleanWard, district: null }),
+              ...(cleanCity !== undefined && { city: cleanCity }),
+              isDefault: true,
+            },
+          });
+        } else if (cleanPhone || cleanAddress) {
+          await tx.address.create({
+            data: {
+              userId: id,
+              fullName: updatedFullName,
+              phone: cleanPhone || '',
+              address: cleanAddress || 'Thành phố Hồ Chí Minh',
+              ward: cleanWard || null,
+              district: null,
+              city: cleanCity || 'Thành phố Hồ Chí Minh',
+              isDefault: true,
+            },
+          });
+        }
+      }
+
+      return tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          isActive: true,
+          loyaltyPoints: true,
+          createdAt: true,
+          addresses: true,
+        },
+      });
     });
 
     await invalidateAuthUserCache(id);

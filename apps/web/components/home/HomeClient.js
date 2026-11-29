@@ -108,12 +108,14 @@ export default function HomeClient({ initialData }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      initialData?.newArrivals?.length > 0 &&
+  const hasInitialData = Boolean(
+    initialData?.newArrivals?.length > 0 &&
       initialData?.bestSellers?.length > 0 &&
       initialData?.categories?.length > 0
-    ) {
+  );
+
+  useEffect(() => {
+    if (hasInitialData) {
       return;
     }
 
@@ -166,7 +168,7 @@ export default function HomeClient({ initialData }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasInitialData]);
 
   const handleCategorySectionPageChange = useCallback(async (slug, targetPage) => {
     setCategorySections((prev) => ({

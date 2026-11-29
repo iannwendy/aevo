@@ -218,9 +218,11 @@ aevo/
 │   ├── HORIZONTAL_SCALING.md          # Stateless architecture & multi-replica scaling guide
 │   └── *_TEST_PLAN.md                 # Comprehensive E2E, UX/UI, Dark Mode & I18n test plans
 ├── docker-compose.yml                 # Primary 8-container full-stack & microservices deployment
-├── docker-compose.microservices.yml   # Microservices override configuration
+├── docker-compose.microservices.yml   # True API Gateway proxy + deduped consumer override
+├── docker-compose.elasticsearch.yml   # Official Elasticsearch 8.15.0 single-node override
 ├── docker-compose.scale.yml           # Multi-instance API horizontal scaling with Nginx LB
-└── package.json                       # Root workspace scripts & monorepo configuration
+├── .env.example                       # Secret-free environment variable template
+└── package.json                       # Cross-platform root workspace scripts & monorepo config
 ```
 
 ---
@@ -252,12 +254,18 @@ Once running, access the platform at:
 
 ---
 
-### Option 2: Multi-Instance Horizontal Scaling (Nginx Load Balancer + API Replicas)
-
-To run multiple stateless API instances (`api-1`, `api-2`) behind the Nginx `least_conn` load balancer:
+### Option 2: Multi-Instance Scaling, True Microservices Proxy & Official Elasticsearch 8
 
 ```bash
+# Horizontal Scaling: 2 stateless API replicas (api-1, api-2) behind Nginx least_conn LB
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+
+# Dedicated Microservices Mode: API Gateway true reverse-proxy (GATEWAY_PROXY_MODE=true)
+# & publisher-only EventBus (EMBEDDED_CONSUMERS=false) with Redis SET NX deduplication
+docker compose -f docker-compose.yml -f docker-compose.microservices.yml up -d --build
+
+# Official Elasticsearch 8.15.0 Single-Node Override (Query DSL + NDJSON _bulk, 256-512MB JVM)
+docker compose -f docker-compose.yml -f docker-compose.elasticsearch.yml up -d --build
 
 # Inspect the X-Instance-Id header across load-balanced requests
 curl -i http://localhost:3001/health
@@ -333,9 +341,9 @@ npm run dev
 | **Catalog & Products** | `GET /api/products`<br/>`GET /api/products/:slug`<br/>`GET /api/categories` | Paginated catalog with multi-filter/sort, product detail with independent SKU variants, and category listings. |
 | **Elasticsearch** | `GET /api/search/elasticsearch?q=...&fuzzy=true`<br/>`GET /api/search/suggest?q=...`<br/>`GET /api/search/benchmark` | BM25 relevance search with Levenshtein typo correction, instant autocomplete, and live ES vs. PostgreSQL latency benchmark. |
 | **AI Commerce** | `POST /api/ai/chat`<br/>`POST /api/ai/image-search`<br/>`POST /api/ai/sentiment` | Bilingual hardware recommendation chatbot, visual hardware image matcher, and review sentiment/aspect analyzer. |
-| **Cart, Checkout & Orders** | `GET /api/cart` · `POST /api/cart/items`<br/>`POST /api/orders`<br/>`POST /api/discounts/validate` | Real-time guest/member cart, 5-step order creation with loyalty & discount application, and status tracking. |
-| **Microservices Bus** | `GET /api/microservices/status`<br/>`POST /api/microservices/events/publish`<br/>`GET /api/microservices/events/history` | Inspect microservice health, publish domain events over Redis Pub/Sub (`aevo:events:bus`), and view consumer ACKs. |
-| **Admin Control** | `GET /api/admin/dashboard/simple`<br/>`GET /api/admin/dashboard/advanced`<br/>`CRUD /api/products · /api/orders · /api/users · /api/discounts` | Store KPIs, timeframe analytics (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `CUSTOM`), and full store governance. |
+| **Cart, Checkout & Orders** | `GET /api/cart` · `POST /api/cart/items`<br/>`POST /api/orders`<br/>`GET /api/discounts/validate/:code` | Real-time guest/member cart, 5-step order creation with loyalty & rate-limited discount validation, and status tracking. |
+| **Microservices Bus** | `GET /api/microservices/status`<br/>`POST /api/microservices/events/publish`<br/>`GET /api/microservices/events/history` | Inspect microservice health, publish domain events over Redis Pub/Sub (`aevo:events:bus`) with `SET NX` deduplication, and view consumer ACKs. |
+| **Admin Control** | `GET /api/analytics/simple`<br/>`GET /api/analytics/advanced`<br/>`CRUD /api/products · /api/orders · /api/users · /api/discounts` | SQL-aggregated store KPIs, timeframe analytics (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `CUSTOM`), and full store governance. |
 
 ---
 
@@ -344,6 +352,12 @@ npm run dev
 AEVO includes an extensive suite of automated end-to-end API, security, and headless Chromium (Playwright) browser tests located in [`apps/api/test/`](./apps/api/test):
 
 ```bash
+# Run all 11 offline unit & architectural optimization suites (37 tests, zero DB required)
+npm run test:unit:all
+
+# Run strict Next.js ESLint check across all frontend files (0 errors, 0 warnings)
+npm run lint:web
+
 # Run the 40-test Playwright UX/UI & Chrome DevTools Verification Suite (UX-01 .. UX-40)
 npm run test:ux-ui
 
