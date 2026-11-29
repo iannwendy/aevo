@@ -10,6 +10,8 @@ const {
   getEventHistory,
 } = require('../../utils/eventBus');
 const { checkEsClusterHealth } = require('../../utils/elasticsearch');
+const { isGatewayProxyEnabled } = require('../../middleware/gatewayRouter');
+const { shouldRegisterEmbeddedConsumers } = require('../../microservices/domain-consumers');
 
 const SERVICE_REGISTRY = {
   'product-service': {
@@ -132,6 +134,8 @@ router.get('/status', async (req, res) => {
       architecture: 'microservices',
       status: 'ok',
       gatewayInstanceId: INSTANCE_ID,
+      gatewayProxyMode: isGatewayProxyEnabled(),
+      embeddedConsumers: shouldRegisterEmbeddedConsumers(),
       serviceCount: services.length,
       services,
       messageBroker: {

@@ -80,6 +80,7 @@ jobs:
           node --test apps/api/test/analytics-admin-opt.test.js
           node --test apps/api/test/ai-modular-opt.test.js
           node --test apps/api/test/search-es-opt.test.js
+          node --test apps/api/test/microservices-gateway-opt.test.js
 
   # ============================================================================
   # STAGE 2: Build Verification & Automated End-to-End Testing (Run on PR & Push)

@@ -1,5 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const {
+  GATEWAY_SERVICE_TARGETS,
+  isGatewayProxyEnabled,
+  createGatewayProxyMiddleware,
+} = require('../middleware/gatewayRouter');
 
 // Import module routes
 const authRoutes = require('../modules/auth/auth.routes');
@@ -16,15 +21,33 @@ const searchRoutes = require('../modules/search/search.routes');
 const aiRoutes = require('../modules/ai/ai.routes');
 const microservicesRoutes = require('../modules/microservices/microservices.routes');
 
-// Public routes
-router.use('/auth', authRoutes);
-router.use('/products', productRoutes);
-router.use('/categories', categoryRoutes);
-router.use('/cart', cartRoutes);
-router.use('/orders', orderRoutes);
-router.use('/discounts', discountRoutes);
-router.use('/reviews', reviewRoutes);
-router.use('/loyalty', loyaltyRoutes);
+// Optional API Gateway proxy middleware (active when GATEWAY_PROXY_MODE=true;
+// falls back seamlessly to local route handlers when microservices are unavailable)
+const productServiceProxy = createGatewayProxyMiddleware({
+  serviceName: 'product-service',
+  urls: GATEWAY_SERVICE_TARGETS['product-service'],
+  enabled: isGatewayProxyEnabled,
+});
+const orderServiceProxy = createGatewayProxyMiddleware({
+  serviceName: 'order-service',
+  urls: GATEWAY_SERVICE_TARGETS['order-service'],
+  enabled: isGatewayProxyEnabled,
+});
+const userServiceProxy = createGatewayProxyMiddleware({
+  serviceName: 'user-service',
+  urls: GATEWAY_SERVICE_TARGETS['user-service'],
+  enabled: isGatewayProxyEnabled,
+});
+
+// Public & domain-routed endpoints
+router.use('/auth', userServiceProxy, authRoutes);
+router.use('/products', productServiceProxy, productRoutes);
+router.use('/categories', productServiceProxy, categoryRoutes);
+router.use('/cart', orderServiceProxy, cartRoutes);
+router.use('/orders', orderServiceProxy, orderRoutes);
+router.use('/discounts', orderServiceProxy, discountRoutes);
+router.use('/reviews', productServiceProxy, reviewRoutes);
+router.use('/loyalty', userServiceProxy, loyaltyRoutes);
 
 // Phase 6 Bonus routes: Elasticsearch, AI, Microservices & Gateway
 router.use('/search', searchRoutes);
@@ -33,7 +56,7 @@ router.use('/microservices', microservicesRoutes);
 router.use('/gateway', microservicesRoutes);
 
 // Protected routes
-router.use('/users', userRoutes);
+router.use('/users', userServiceProxy, userRoutes);
 router.use('/analytics', analyticsRoutes);
 
 module.exports = router;

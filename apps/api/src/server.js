@@ -18,7 +18,11 @@ const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { passport } = require('./config/passport');
 const { isAllowedOrigin } = require('./config/origins');
 const { sanitizeRequest } = require('./utils/security');
-const { registerAllDomainConsumers } = require('./microservices/domain-consumers');
+const { initEventBus } = require('./utils/eventBus');
+const {
+  registerAllDomainConsumers,
+  shouldRegisterEmbeddedConsumers,
+} = require('./microservices/domain-consumers');
 const {
   syncAllProductsToElasticsearch,
   checkEsClusterHealth,
@@ -161,7 +165,14 @@ httpServer.listen(PORT, async () => {
   try {
     await prisma.$queryRaw`SELECT 1`;
     console.log('[db] Connected to postgres database successfully');
-    await registerAllDomainConsumers('all');
+    if (shouldRegisterEmbeddedConsumers()) {
+      await registerAllDomainConsumers('all');
+    } else {
+      await initEventBus();
+      console.log(
+        '[event-bus] Dedicated microservices mode (EMBEDDED_CONSUMERS=false): gateway runs as publisher/ACK listener only'
+      );
+    }
     await syncAllProductsToElasticsearch();
   } catch (err) {
     console.error('[db] Failed to verify postgres connection:', err.message);

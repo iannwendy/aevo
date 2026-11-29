@@ -11,13 +11,63 @@ const EVENT_CHANNEL = 'aevo:events:bus';
 const ACK_CHANNEL = 'aevo:events:acks';
 const HISTORY_KEY = 'aevo:events:history';
 const MAX_HISTORY = 100;
+const EVENT_CLAIM_TTL_SECONDS = 300;
+const MAX_CLAIMED_EVENTS = 2000;
 
 const memoryEventHistory = [];
+const claimedEvents = new Map(); // claimKey -> expiresAt
 const pendingAckWaiters = new Map(); // eventId -> Array<resolve>
 let busPubClient = null;
 let busSubClient = null;
 let busInitialized = false;
 const localHandlers = []; // Array<{ serviceName, eventTypes, handler }>
+
+/**
+ * Distributed at-most-once claim for (eventId, consumerService) using local atomic
+ * reservation + Redis SET NX EX so horizontally scaled API replicas and dedicated
+ * microservice containers never process the same domain event twice.
+ */
+async function acquireEventClaim(eventId, consumerService) {
+  if (!eventId || !consumerService) return true;
+  const claimKey = `aevo:events:claim:${eventId}:${consumerService}`;
+  const now = Date.now();
+
+  const existingExp = claimedEvents.get(claimKey);
+  if (existingExp && existingExp > now) {
+    return false;
+  }
+
+  // Reserve synchronously in-process before awaiting Redis to block same-tick duplicates
+  if (claimedEvents.size >= MAX_CLAIMED_EVENTS) {
+    for (const [k, exp] of claimedEvents) {
+      if (exp <= now) claimedEvents.delete(k);
+    }
+    if (claimedEvents.size >= MAX_CLAIMED_EVENTS) {
+      const oldestKey = claimedEvents.keys().next().value;
+      if (oldestKey !== undefined) claimedEvents.delete(oldestKey);
+    }
+  }
+  claimedEvents.set(claimKey, now + EVENT_CLAIM_TTL_SECONDS * 1000);
+
+  if (isRedisReady()) {
+    try {
+      const result = await redisClient.set(
+        claimKey,
+        INSTANCE_ID,
+        'EX',
+        EVENT_CLAIM_TTL_SECONDS,
+        'NX'
+      );
+      if (result !== 'OK') {
+        return false;
+      }
+    } catch {
+      // Fall back to local claim map already populated above
+    }
+  }
+
+  return true;
+}
 
 function createDedicatedClient() {
   return redisClient.duplicate({
@@ -77,6 +127,9 @@ async function dispatchToConsumers(envelope) {
       consumer.eventTypes.includes('*') ||
       consumer.eventTypes.includes(envelope.type)
     ) {
+      const claimed = await acquireEventClaim(envelope?.eventId, consumer.serviceName);
+      if (!claimed) continue;
+
       const start = process.hrtime.bigint();
       try {
         const result = await consumer.handler(envelope.payload, envelope);
@@ -286,6 +339,8 @@ module.exports = {
   HISTORY_KEY,
   initEventBus,
   registerServiceConsumer,
+  acquireEventClaim,
+  dispatchToConsumers,
   publishDomainEvent,
   publishAndAwaitAck,
   getEventHistory,
