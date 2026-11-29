@@ -40,6 +40,8 @@ model User {
   loyaltyTransactions LoyaltyTransaction[]
   oauthAccounts       OAuthAccount[]
   passwordResetTokens PasswordResetToken[]
+
+  @@index([createdAt(sort: Desc)])
 }
 
 // OAuth accounts for social login
@@ -182,6 +184,7 @@ model CartItem {
 
   @@index([cartId])
   @@index([variantId])
+  @@index([cartId, variantId])
 }
 
 // Orders
@@ -216,6 +219,7 @@ model Order {
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
+  @@index([discountCodeId])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -272,6 +276,8 @@ model OrderStatusHistory {
   createdAt DateTime    @default(now())
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt(sort: Desc)])
 }
 
 // Discount codes (5 chars, max 10 uses)
@@ -321,6 +327,7 @@ model Review {
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([productId, createdAt(sort: Desc)])
+  @@index([productId, rating])
   @@index([userId])
 }
 
@@ -337,7 +344,7 @@ model LoyaltyTransaction {
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
-  @@index([userId])
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 // Password reset tokens (server-side record so a token can be revoked after use)

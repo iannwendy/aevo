@@ -15,6 +15,7 @@ const {
   initSocketRedisBridge,
 } = require('./utils/redis');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const { createCompressionMiddleware } = require('./middleware/compression');
 const { passport } = require('./config/passport');
 const { isAllowedOrigin } = require('./config/origins');
 const { sanitizeRequest } = require('./utils/security');
@@ -68,6 +69,7 @@ app.use(morgan('dev'));
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb', parameterLimit: 100 }));
 app.use(cookieParser());
+app.use(createCompressionMiddleware({ threshold: 1024 }));
 app.use(sanitizeRequest);
 
 // Passport is mounted for the social login routes. The strategies themselves

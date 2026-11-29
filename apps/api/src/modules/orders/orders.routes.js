@@ -780,14 +780,25 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
     const order = await prisma.$transaction(async (tx) => {
       // If transitioning to CANCELLED for the first time, restore stock, discount usage & loyalty points
       if (status === 'CANCELLED' && existingOrder.status !== 'CANCELLED') {
-        // 1. Restore variant inventory
+        // 1. Restore variant inventory (aggregated per variantId & executed in parallel)
+        const restoreByVariant = new Map();
         for (const item of existingOrder.items || []) {
           if (item.variantId && item.quantity > 0) {
-            await tx.productVariant.updateMany({
-              where: { id: item.variantId },
-              data: { inventory: { increment: item.quantity } },
-            });
+            restoreByVariant.set(
+              item.variantId,
+              (restoreByVariant.get(item.variantId) || 0) + item.quantity
+            );
           }
+        }
+        if (restoreByVariant.size > 0) {
+          await Promise.all(
+            Array.from(restoreByVariant.entries()).map(([variantId, qty]) =>
+              tx.productVariant.updateMany({
+                where: { id: variantId },
+                data: { inventory: { increment: qty } },
+              })
+            )
+          );
         }
 
         // 2. Release discount usage if a coupon was applied

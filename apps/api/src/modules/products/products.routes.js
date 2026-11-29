@@ -894,6 +894,7 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
 
       if (parsedTags.length > 0) {
         const seenSlugs = new Set();
+        const uniqueTags = [];
         for (const tagName of parsedTags) {
           const tagSlug = tagName
             .toLowerCase()
@@ -901,13 +902,21 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
             .replace(/[^\w-]/g, '');
           if (!tagSlug || seenSlugs.has(tagSlug)) continue;
           seenSlugs.add(tagSlug);
-          const tagRow = await tx.productTag.upsert({
-            where: { slug: tagSlug },
-            update: {},
-            create: { name: tagName.toLowerCase(), slug: tagSlug },
-          });
-          await tx.productTagOnProduct.create({
-            data: { productId: created.id, tagId: tagRow.id },
+          uniqueTags.push({ name: tagName.toLowerCase(), slug: tagSlug });
+        }
+        if (uniqueTags.length > 0) {
+          const tagRows = await Promise.all(
+            uniqueTags.map((t) =>
+              tx.productTag.upsert({
+                where: { slug: t.slug },
+                update: {},
+                create: { name: t.name, slug: t.slug },
+              })
+            )
+          );
+          await tx.productTagOnProduct.createMany({
+            data: tagRows.map((tagRow) => ({ productId: created.id, tagId: tagRow.id })),
+            skipDuplicates: true,
           });
         }
       }
@@ -1124,6 +1133,7 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
           : [];
         await tx.productTagOnProduct.deleteMany({ where: { productId: id } });
         const seenSlugs = new Set();
+        const uniqueTags = [];
         for (const tagName of parsedTags) {
           const tagSlug = tagName
             .toLowerCase()
@@ -1131,13 +1141,21 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
             .replace(/[^\w-]/g, '');
           if (!tagSlug || seenSlugs.has(tagSlug)) continue;
           seenSlugs.add(tagSlug);
-          const tagRow = await tx.productTag.upsert({
-            where: { slug: tagSlug },
-            update: {},
-            create: { name: tagName.toLowerCase(), slug: tagSlug },
-          });
-          await tx.productTagOnProduct.create({
-            data: { productId: id, tagId: tagRow.id },
+          uniqueTags.push({ name: tagName.toLowerCase(), slug: tagSlug });
+        }
+        if (uniqueTags.length > 0) {
+          const tagRows = await Promise.all(
+            uniqueTags.map((t) =>
+              tx.productTag.upsert({
+                where: { slug: t.slug },
+                update: {},
+                create: { name: t.name, slug: t.slug },
+              })
+            )
+          );
+          await tx.productTagOnProduct.createMany({
+            data: tagRows.map((tagRow) => ({ productId: id, tagId: tagRow.id })),
+            skipDuplicates: true,
           });
         }
       }

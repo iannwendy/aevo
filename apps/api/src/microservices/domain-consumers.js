@@ -33,9 +33,11 @@ function registerProductServiceConsumer() {
 
       if (envelope.type === 'ORDER_CREATED' || envelope.type === 'ORDER_CANCELLED') {
         const productIds = Array.isArray(payload?.productIds) ? payload.productIds : [];
-        for (const pid of productIds.slice(0, 10)) {
-          await elasticsearchUtils.syncSingleProductToElasticsearch(pid);
-        }
+        await Promise.all(
+          productIds
+            .slice(0, 10)
+            .map((pid) => elasticsearchUtils.syncSingleProductToElasticsearch(pid))
+        );
         return {
           action: 'inventory-and-search-index-updated',
           orderNumber: payload?.orderNumber || null,

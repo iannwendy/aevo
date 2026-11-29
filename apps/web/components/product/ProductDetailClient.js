@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { io as createSocketClient } from 'socket.io-client';
 import {
   Star,
   Minus,
@@ -146,57 +145,70 @@ export default function ProductDetailClient({
     };
   }, [slug, initialProduct, initialNotFound]);
 
-  // Connect Socket.IO for realtime reviews in room `product-${product.id}`
+  // Lazy-load Socket.IO client after mount for realtime reviews in room `product-${product.id}`
   useEffect(() => {
     if (!product?.id) return;
 
-    const socket = createSocketClient(API_URL, {
-      transports: ['websocket', 'polling'],
-      autoConnect: false,
-    });
+    let cancelled = false;
+    let socket = null;
 
-    socket.on('connect', () => {
-      setSocketConnected(true);
-      socket.emit('join-product', product.id);
-    });
+    const connectTimer = setTimeout(async () => {
+      try {
+        const { io: createSocketClient } = await import('socket.io-client');
+        if (cancelled) return;
 
-    socket.on('disconnect', () => {
-      setSocketConnected(false);
-    });
+        socket = createSocketClient(API_URL, {
+          transports: ['websocket', 'polling'],
+          autoConnect: false,
+        });
 
-    socket.on('new-review', (incomingReview) => {
-      if (!incomingReview || incomingReview.productId !== product.id) return;
-      setReviews((prev) => {
-        if (prev.some((r) => r.id === incomingReview.id)) {
-          return prev;
-        }
-        return [incomingReview, ...prev];
-      });
-    });
+        socket.on('connect', () => {
+          setSocketConnected(true);
+          socket.emit('join-product', product.id);
+        });
 
-    socket.on('review-updated', (updatedReview) => {
-      if (!updatedReview || updatedReview.productId !== product.id) return;
-      setReviews((prev) =>
-        prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
-      );
-    });
+        socket.on('disconnect', () => {
+          setSocketConnected(false);
+        });
 
-    socket.on('review-deleted', (deletedPayload) => {
-      if (!deletedPayload?.id || deletedPayload.productId !== product.id) return;
-      setReviews((prev) => prev.filter((r) => r.id !== deletedPayload.id));
-    });
+        socket.on('new-review', (incomingReview) => {
+          if (!incomingReview || incomingReview.productId !== product.id) return;
+          setReviews((prev) => {
+            if (prev.some((r) => r.id === incomingReview.id)) {
+              return prev;
+            }
+            return [incomingReview, ...prev];
+          });
+        });
 
-    const connectTimer = setTimeout(() => {
-      socket.connect();
+        socket.on('review-updated', (updatedReview) => {
+          if (!updatedReview || updatedReview.productId !== product.id) return;
+          setReviews((prev) =>
+            prev.map((r) => (r.id === updatedReview.id ? updatedReview : r))
+          );
+        });
+
+        socket.on('review-deleted', (deletedPayload) => {
+          if (!deletedPayload?.id || deletedPayload.productId !== product.id) return;
+          setReviews((prev) => prev.filter((r) => r.id !== deletedPayload.id));
+        });
+
+        socket.connect();
+      } catch {
+        // Ignore dynamic socket client load failure; REST reviews remain functional
+      }
     }, 60);
 
     return () => {
+      cancelled = true;
       clearTimeout(connectTimer);
-      if (socket.connected) {
-        socket.emit('leave-product', product.id);
-        socket.disconnect();
-      } else {
-        socket.off();
+      if (socket) {
+        if (socket.connected) {
+          socket.emit('leave-product', product.id);
+          socket.disconnect();
+        } else {
+          socket.off();
+        }
       }
     };
   }, [product?.id]);
