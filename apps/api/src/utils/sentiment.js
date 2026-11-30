@@ -263,17 +263,19 @@ function normalizeText(text = '') {
 }
 
 function analyzeReviewSentiment(comment = '', rating = null) {
-  const normalized = normalizeText(comment);
+  const rawComment = typeof comment === 'string' ? comment : String(comment || '');
   const hasValidRating = typeof rating === 'number' && rating >= 1 && rating <= 5;
-  const cacheKey = `${hasValidRating ? rating : 'n'}:${normalized}`;
+  const cacheKey = `${hasValidRating ? rating : 'n'}:${rawComment}`;
 
   const cached = SENTIMENT_LRU_CACHE.get(cacheKey);
   if (cached) {
-    // Refresh LRU recency
+    // Refresh LRU recency without re-running Unicode regex normalization
     SENTIMENT_LRU_CACHE.delete(cacheKey);
     SENTIMENT_LRU_CACHE.set(cacheKey, cached);
     return cloneSentimentResult(cached);
   }
+
+  const normalized = normalizeText(rawComment);
 
   const words = normalized ? normalized.split(' ') : [];
   const wordSet = new Set(words);
