@@ -314,6 +314,31 @@ async function invalidateAnalyticsCache() {
   await invalidateCacheByPrefix('analytics:');
 }
 
+/**
+ * Cleanly close all Redis connections (main, pub, sub) for graceful shutdown and test teardown.
+ */
+async function closeRedis() {
+  const clients = [redisClient, pubClient, subClient].filter(Boolean);
+  await Promise.allSettled(
+    clients.map(async (client) => {
+      try {
+        if (client.status === 'ready') {
+          await Promise.race([
+            client.quit().catch(() => {}),
+            new Promise((resolve) => {
+              const t = setTimeout(resolve, 1000);
+              if (typeof t.unref === 'function') t.unref();
+            }),
+          ]);
+        }
+        client.disconnect();
+      } catch {
+        // Ignore teardown errors
+      }
+    })
+  );
+}
+
 module.exports = {
   INSTANCE_ID,
   redisClient,
@@ -332,4 +357,5 @@ module.exports = {
   invalidateAnalyticsCache,
   publishSocketEvent,
   initSocketRedisBridge,
+  closeRedis,
 };

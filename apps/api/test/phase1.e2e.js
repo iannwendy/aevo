@@ -468,7 +468,31 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error('Test harness crashed:', error);
-  process.exitCode = 1;
-});
+async function cleanupLoadedHandles() {
+  try {
+    const prismaPath = require.resolve('../src/utils/prisma');
+    if (require.cache[prismaPath]?.exports?.$disconnect) {
+      await require.cache[prismaPath].exports.$disconnect();
+    }
+  } catch {
+    // Ignore if Prisma was not loaded
+  }
+  try {
+    const redisPath = require.resolve('../src/utils/redis');
+    const redisMod = require.cache[redisPath]?.exports;
+    if (redisMod?.closeRedis) {
+      await redisMod.closeRedis();
+    } else if (redisMod?.redisClient) {
+      redisMod.redisClient.disconnect();
+    }
+  } catch {
+    // Ignore if Redis was not loaded
+  }
+}
+
+main()
+  .catch((error) => {
+    console.error('Test harness crashed:', error);
+    process.exitCode = 1;
+  })
+  .finally(cleanupLoadedHandles);
