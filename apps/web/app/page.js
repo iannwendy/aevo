@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 import HomeClient from '../components/home/HomeClient';
+import { ssrFetchJson } from '../lib/ssr-fetch';
 import {
   LOCALE_COOKIE_NAME,
   normalizeLocale,
@@ -39,27 +40,14 @@ export async function generateMetadata() {
   };
 }
 
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
-async function fetchJsonSafe(path) {
-  try {
-    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
 const EMPTY_CATEGORY_SHOWCASE = {
   products: [],
   pagination: { page: 1, limit: 4, total: 0, totalPages: 1 },
 };
 
 export default async function HomePage() {
-  // Single aggregated SSR fetch backed by Redis cache (replaces 6 separate HTTP calls)
-  const feed = await fetchJsonSafe('/api/products/home-feed');
+  // Single aggregated SSR fetch backed by Redis cache + bounded timeout
+  const feed = await ssrFetchJson('/api/products/home-feed');
 
   const initialData = {
     newArrivals: Array.isArray(feed?.newArrivals) ? feed.newArrivals : [],

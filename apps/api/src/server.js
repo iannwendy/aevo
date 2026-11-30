@@ -11,9 +11,11 @@ const routes = require('./routes');
 const prisma = require('./utils/prisma');
 const {
   INSTANCE_ID,
+  redisClient,
   getRedisStatus,
   initSocketRedisBridge,
 } = require('./utils/redis');
+const { registerGracefulShutdown } = require('./utils/shutdown');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { createCompressionMiddleware } = require('./middleware/compression');
 const { passport } = require('./config/passport');
@@ -179,6 +181,14 @@ httpServer.listen(PORT, async () => {
   } catch (err) {
     console.error('[db] Failed to verify postgres connection:', err.message);
   }
+});
+
+registerGracefulShutdown({
+  server: httpServer,
+  io,
+  prisma,
+  redisClient,
+  name: 'api-gateway',
 });
 
 module.exports = { app, io };

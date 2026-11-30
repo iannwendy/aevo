@@ -599,12 +599,18 @@ router.post(
   }
 });
 
-// Get current user's orders (sorted newest first)
+// Get current user's orders (sorted newest first, bounded for safety)
 router.get('/', authMiddleware, async (req, res) => {
   try {
+    const limit = Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 100));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const skip = (page - 1) * limit;
+
     const orders = await prisma.order.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
       include: ORDER_DETAIL_INCLUDE,
     });
 

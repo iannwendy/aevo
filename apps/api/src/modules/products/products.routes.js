@@ -51,13 +51,11 @@ async function generateUniqueSlug(name, excludeProductId = null) {
 }
 
 async function recalculateProductMinPrice(tx, productId) {
-  const activeVariants = await tx.productVariant.findMany({
+  const agg = await tx.productVariant.aggregate({
     where: { productId, isActive: true },
-    select: { price: true },
+    _min: { price: true },
   });
-  const minPrice = activeVariants.length
-    ? Math.min(...activeVariants.map((v) => Number(v.price) || 0))
-    : 0;
+  const minPrice = Number(agg?._min?.price) || 0;
   await tx.product.update({
     where: { id: productId },
     data: { minPrice },

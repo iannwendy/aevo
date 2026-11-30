@@ -18,7 +18,8 @@ const { isAllowedOrigin } = require('../config/origins');
 const { sanitizeRequest } = require('../utils/security');
 const { errorHandler, notFoundHandler } = require('../middleware/errorHandler');
 const { createCompressionMiddleware } = require('../middleware/compression');
-const { INSTANCE_ID, getRedisStatus } = require('../utils/redis');
+const { INSTANCE_ID, redisClient, getRedisStatus } = require('../utils/redis');
+const { registerGracefulShutdown } = require('../utils/shutdown');
 const { EVENT_CHANNEL, getEventHistory } = require('../utils/eventBus');
 const { registerAllDomainConsumers } = require('./domain-consumers');
 const {
@@ -173,9 +174,10 @@ async function startElasticsearchNode() {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[elasticsearch] Search engine node listening on port ${PORT}`);
   });
+  registerGracefulShutdown({ server, prisma, redisClient, name: 'elasticsearch' });
 }
 
 async function startDomainMicroservice() {
@@ -253,9 +255,10 @@ async function startDomainMicroservice() {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[microservice:${SERVICE_ROLE}] running on port ${PORT} (instance: ${INSTANCE_ID})`);
   });
+  registerGracefulShutdown({ server, prisma, redisClient, name: SERVICE_ROLE });
 }
 
 if (SERVICE_ROLE === 'elasticsearch') {

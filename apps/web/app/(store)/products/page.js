@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import SiteHeader from '../../../components/SiteHeader';
 import SiteFooter from '../../../components/SiteFooter';
 import CatalogClient from '../../../components/product/CatalogClient';
+import { ssrFetchJson } from '../../../lib/ssr-fetch';
 import {
   LOCALE_COOKIE_NAME,
   normalizeLocale,
@@ -13,18 +14,6 @@ import {
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || process.env.CLIENT_URL || 'http://localhost:3000';
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
-async function fetchJsonSafe(path) {
-  try {
-    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
 
 export async function generateMetadata({ searchParams = {} }) {
   const cookieStore = cookies();
@@ -84,7 +73,7 @@ export default async function ProductsCatalogPage({ searchParams = {} }) {
   }
   qs.set('includeMeta', '1');
 
-  const productsData = await fetchJsonSafe(`/api/products?${qs.toString()}`);
+  const productsData = await ssrFetchJson(`/api/products?${qs.toString()}`);
 
   const initialData = {
     products: productsData?.products || [],

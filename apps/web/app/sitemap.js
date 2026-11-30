@@ -1,19 +1,9 @@
+import { ssrFetchJson } from '../lib/ssr-fetch';
+
 export const dynamic = 'force-dynamic';
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || process.env.CLIENT_URL || 'http://localhost:3000';
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
-async function fetchJsonSafe(path) {
-  try {
-    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
 
 export default async function sitemap() {
   const now = new Date();
@@ -33,14 +23,14 @@ export default async function sitemap() {
   ];
 
   // Prefer the slim Redis-cached /api/products/sitemap index ({ slug, updatedAt } only)
-  const slimIndex = await fetchJsonSafe('/api/products/sitemap');
+  const slimIndex = await ssrFetchJson('/api/products/sitemap');
   let categories = Array.isArray(slimIndex?.categories) ? slimIndex.categories : null;
   let products = Array.isArray(slimIndex?.products) ? slimIndex.products : null;
 
   if (!categories || !products) {
     const [categoriesData, productsData] = await Promise.all([
-      fetchJsonSafe('/api/categories'),
-      fetchJsonSafe('/api/products?limit=500'),
+      ssrFetchJson('/api/categories'),
+      ssrFetchJson('/api/products?limit=500'),
     ]);
     categories = Array.isArray(categoriesData) ? categoriesData : [];
     products = Array.isArray(productsData?.products) ? productsData.products : [];

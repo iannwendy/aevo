@@ -24,8 +24,16 @@ const ORDER_DETAIL_INCLUDE = {
       variant: {
         include: {
           product: {
-            include: {
-              images: { orderBy: { position: 'asc' }, take: 1 },
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              brand: true,
+              images: {
+                orderBy: { position: 'asc' },
+                take: 1,
+                select: { id: true, url: true, isPrimary: true, position: true },
+              },
             },
           },
         },
