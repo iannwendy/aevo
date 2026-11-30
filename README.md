@@ -17,7 +17,7 @@
   Built with 100% pure JavaScript (ES2023), stateless horizontal scaling, real-time WebSocket updates, bilingual support (EN/VI), and dark/light editorial aesthetics.
 </p>
 
-[**Explore Demo Gallery**](#visual-demo--ui-walkthrough) · [**Quick Start (Docker)**](#quick-start--deployment) · [**Bonus Features (+2.0/2.0)**](#bonus-features-implemented-20--20-points) · [**Documentation**](#documentation-index)
+[**Explore Demo Gallery**](#visual-demo--ui-walkthrough) · [**Performance & Architecture**](#performance--engineering-optimizations) · [**Quick Start (Docker)**](#quick-start--deployment) · [**Bonus Features (+2.0/2.0)**](#bonus-features-implemented-20--20-points) · [**Documentation**](#documentation-index)
 
 </div>
 
@@ -34,13 +34,14 @@
 3. [Complete Feature Matrix](#complete-feature-matrix)
 4. [Bonus Features (`+2.0 / 2.0 Points`)](#bonus-features-implemented-20--20-points)
 5. [Tech Stack](#tech-stack)
-6. [Monorepo Structure](#monorepo-structure)
-7. [Quick Start & Deployment](#quick-start--deployment)
-8. [Default Credentials & Discount Codes](#default-credentials--discount-codes)
-9. [Docker Services & Port Matrix](#docker-services--port-matrix)
-10. [API Reference Overview](#api-reference-overview)
-11. [Automated E2E Verification & Testing](#automated-e2e-verification--testing)
-12. [Documentation Index](#documentation-index)
+6. [Performance & Engineering Optimizations](#performance--engineering-optimizations)
+7. [Monorepo Structure](#monorepo-structure)
+8. [Quick Start & Deployment](#quick-start--deployment)
+9. [Default Credentials & Discount Codes](#default-credentials--discount-codes)
+10. [Docker Services & Port Matrix](#docker-services--port-matrix)
+11. [API Reference Overview](#api-reference-overview)
+12. [Automated Verification & Testing](#automated-verification--testing)
+13. [Documentation Index](#documentation-index)
 
 ---
 
@@ -52,7 +53,7 @@
 - **Dual-Interface Experience**:
   - **`AEVO Store` (`/`)**: High-contrast editorial storefront with instant search, multi-criteria filtering, real-time cart synchronization, 5-step guest/member checkout, bilingual (`ENG` / `VIE`) localization, and seamless **Light / Dark Mode**.
   - **`AEVO Control` (`/admin`)**: Executive administration suite featuring real-time KPI telemetry, comparative timeframe analytics (`Year`, `Quarter`, `Month`, `Week`, `Custom Range`), inventory variant management, order lifecycle control, and discount governance.
-- **Enterprise Engineering**: Engineered as a **100% stateless API tier** with **8 Dockerized services**, **Redis Pub/Sub asynchronous microservices event bus**, **Socket.IO cross-instance real-time rooms**, **BM25 Elasticsearch engine**, and **AI-assisted shopping workflows**.
+- **Enterprise Engineering**: Engineered as a **100% stateless API tier** with **8 Dockerized services**, **Redis Pub/Sub asynchronous microservices event bus** (`SET NX` deduplication), **Socket.IO cross-instance real-time rooms**, **O(1) prefix/bigram BM25 Elasticsearch engine** (plus Official ES 8.15.0 override), **Brotli/Gzip response compression**, **graceful `SIGTERM` draining**, and **AI-assisted shopping workflows**.
 
 ---
 
@@ -85,8 +86,8 @@ The floating **AEVO Intelligence v2** assistant (`AiAssistantWidget` + `POST /ap
   3. **Multi-Category Workspace Setup Builder**: Allocates target budgets across *Laptops/Workstations + Studio Monitors + Peripherals*, calculating total bundle cost and **10% Loyalty Points** earned.
   4. **Live Discount Codes & Loyalty Balance Lookup**: Queries PostgreSQL in real time to list active 5-character promo codes (`remaining uses / maxUses`) and the signed-in user's redeemable Loyalty Points balance.
   5. **Real-Time Order Tracking**: Looks up live order fulfillment status, itemized hardware, and status history directly in chat by order code (e.g., `AEVO-10001`) or user session.
-  6. **Store Policy Concierge**: Answers warranty (24-month official), insured shipping (free over 20M ₫), and payment (COD, VietQR, Visa/Mastercard/JCB, MoMo) inquiries.
-- **Interactive Chat UI**: Features a custom Rich Markdown & Table renderer, Expand/Compact view toggle, 1-click Copy, and **Quick Add to Cart (`+ Giỏ` / `+ Add`)** directly inside recommended product cards.
+  6. **Store Policy Concierge**: Answers warranty (24-month official), insured shipping (free over 20M ₫; `30,000 ₫` standard / `50,000 ₫` express under 20M ₫), and payment (COD, VietQR, Visa/Mastercard/JCB, MoMo) inquiries.
+- **Interactive Chat UI**: Features a modular Rich Markdown & Table renderer (`AiMarkdownRenderer`), Expand/Compact view toggle, 1-click Copy, and **Quick Add to Cart (`+ Giỏ` / `+ Add`)** directly inside recommended product cards.
 
 | **Bilingual AI Hardware Advisor Chatbot** | **Product Detail & Multi-Variant Configurator** |
 | :---: | :---: |
@@ -94,8 +95,8 @@ The floating **AEVO Intelligence v2** assistant (`AiAssistantWidget` + `POST /ap
 
 ---
 
-### 4. Real-Time WebSocket Reviews, AI Sentiment Analysis & Cart.
-Product reviews broadcast live across all connected browsers via **Socket.IO** without page reloads, enriched with **AI Review Sentiment Analysis** (Positive / Neutral / Negative breakdown & hardware aspect extraction). The shopping cart recalculates tax, shipping, loyalty points, and discounts in real time.
+### 4. Real-Time WebSocket Reviews, AI Sentiment Analysis & Cart
+Product reviews broadcast live across all connected browsers via **Socket.IO** (create, edit, and delete events without page reloads), enriched with cached **AI Review Sentiment Analysis** (Positive / Neutral / Negative breakdown & hardware aspect extraction). The shopping cart recalculates tax, shipping, loyalty points, and discounts in real time.
 
 | **Live WebSocket Reviews & AI Sentiment Summary** | **Real-Time Cart & Order Summary** |
 | :---: | :---: |
@@ -104,7 +105,7 @@ Product reviews broadcast live across all connected browsers via **Socket.IO** w
 ---
 
 ### 5. `AEVO Control` — Executive Admin Dashboard & Inventory Governance
-The single-administrator control center (`admin@aevo.com`) delivers both a **Simple Overview Dashboard** and an **Advanced Comparative Timeframe Analytics Suite** (formatted in VND with 20% gross margin profit modeling), alongside full CRUD for products, variants, categories, orders, users, and discount codes.
+The single-administrator control center (`admin@aevo.com`) delivers both a **Simple Overview Dashboard** and an **Advanced Comparative Timeframe Analytics Suite** (SQL-aggregated in VND with 20% gross margin profit modeling), alongside full CRUD for products, variants, categories, orders, users, and discount codes.
 
 | **Admin Simple Dashboard & KPI Telemetry** | **Advanced Analytics & Timeframe Breakdown (VND)** |
 | :---: | :---: |
@@ -119,37 +120,37 @@ The single-administrator control center (`admin@aevo.com`) delivers both a **Sim
 
 ---
 
-## Complete Feature Matrix.
+## Complete Feature Matrix
 
 ### Customer Storefront (`AEVO Store`)
 - **Curated Landing Page**:
-  - Dedicated sections for **New Arrivals**, **Best Sellers**, and **6 Hardware Categories** (*Laptops, Components, Monitors, Storage, Peripherals, Accessories*).
+  - Dedicated sections for **New Arrivals**, **Best Sellers**, and **6 Hardware Categories** (*Laptops, Components, Monitors, Storage, Peripherals, Accessories*) backed by a single Redis-cached `/api/products/home-feed` aggregation.
   - Interactive pagination across product sections without full-page reloads.
 - **Advanced Product Catalog (`/products`)**:
-  - Multi-criteria filtering by **Keyword**, **Category**, **Brand (multi-select)**, **Min/Max Price**, **Customer Rating**, and **Product Tags**.
+  - Multi-criteria filtering by **Keyword**, **Category**, **Brand (multi-select)**, **Min/Max Price**, **Customer Rating** (SQL `groupBy`), and **Product Tags**.
   - **6 Sorting Modes**: Name (`A–Z`, `Z–A`), Price (`Low to High`, `High to Low`), `Newest Arrivals`, and `Best Sellers`.
   - **Always-Visible Pagination**: Displays full page navigation controls and item range indicators even on single-page result sets.
 - **Product Detail & Real-Time Reviews (`/products/[slug]`)**:
   - High-resolution multi-image gallery (at least 3 images), comprehensive technical description (at least 5 lines), and interactive variant selector (at least 2 variants) with independent SKU pricing and stock counts.
-  - **Hybrid Review System**: Guests can post comments without logging in; authenticated members can submit star ratings (1 to 5 stars) with or without written comments. Updates stream live via **Socket.IO**.
+  - **Hybrid Review System**: Guests can post comments without logging in; authenticated members can submit star ratings (1 to 5 stars) with or without written comments. Creates, edits, and deletions stream live via lazy-loaded **Socket.IO**.
 - **Real-Time Cart & 5-Step Checkout (`/cart`, `/checkout`)**:
   - Instant quantity stepping, variant removal, and live subtotal/tax/shipping calculation.
-  - **Seamless Guest Checkout**: Automatically provisions a customer account using the guest's email and shipping address, generates a temporary password (`AevoXXXXXX`) + password setup link on `/checkout/success`, and links the order to their new account.
-  - **Discount Codes**: Supports 5-character alphanumeric codes with a strict maximum of 10 redemptions and live order total deduction.
+  - **Seamless Guest Checkout**: Automatically provisions a customer account using the guest's email and shipping address, generates a temporary password (`AevoXXXXXX`) + password setup link on `/checkout/success`, and links the order to their new account inside an atomic transaction.
+  - **Discount Codes**: Supports 5-character alphanumeric codes with a strict maximum of 10 redemptions, rate-limited validation, and live order total deduction.
   - **Loyalty Points Program**: Customers earn **10% of every order's final total (`totalAmount`)** in loyalty points (`1 point = 1,000 VND`) and can redeem accumulated points directly at checkout.
 - **Customer Account & Order Lifecycle (`/account/*`)**:
   - Registration requires only **Full Name, Email, and Shipping Address** (automatically saved as the default checkout address).
-  - Social login integration (**Google** & **Facebook** OAuth 2.0), profile management, password recovery/change, multi-address book, loyalty ledger history, and reverse-chronological **Order Status History**.
+  - Social login integration (**Google** & **Facebook** OAuth 2.0), profile management, password recovery/change, multi-address book (with lazy-loaded Vietnam provinces/wards data), bounded loyalty ledger history, and reverse-chronological **Order Status History**.
 
 ### Admin Control Panel (`AEVO Control`)
-- **Single-Admin Security Boundary**: Enforces a single pre-seeded administrator (`admin@aevo.com`) and blocks privilege escalation of secondary accounts at both the UI and API levels.
+- **Single-Admin Security Boundary**: Enforces a single pre-seeded administrator (`admin@aevo.com`) with fail-closed Next.js middleware and API RBAC guards, blocking privilege escalation of secondary accounts at both the UI and API levels.
 - **Simple & Advanced Dashboards (`/admin`)**:
-  - **Simple Dashboard**: Total users, new users (30d), total orders, total revenue, estimated profit, and Top 5 best-selling hardware products.
-  - **Advanced Timeframe Analytics**: Interactive Recharts visualizations comparing Orders, Revenue, Profit (20% margin), Units Sold, and Category Mix across **Annual (`YEAR` default)**, **Quarterly**, **Monthly**, **Weekly**, and **Custom Date Ranges**.
+  - **Simple Dashboard**: Total users, new users (30d), total orders, total revenue, estimated profit, and Top 5 best-selling hardware products via SQL aggregations with 20s Redis caching.
+  - **Advanced Timeframe Analytics**: Lazy-loaded Recharts visualizations comparing Orders, Revenue, Profit (20% margin), Units Sold, and Category Mix across **Annual (`YEAR` default)**, **Quarterly**, **Monthly**, **Weekly**, and **Custom Date Ranges**.
 - **Catalog, Order, User & Discount Governance**:
-  - Full CRUD for products, variants, categories, and tags (enforcing at least 2 variants and at least 3 images per product).
-  - Order management (`PENDING` -> `CONFIRMED` -> `SHIPPING` -> `DELIVERED` / `CANCELLED`) with automatic inventory restoration and discount usage rollback upon cancellation.
-  - Discount code creator and usage inspector showing every order that redeemed a given code.
+  - Full CRUD for products, variants, categories, and tags (enforcing at least 2 variants and at least 3 images per product) with automatic Elasticsearch sync and storefront cache invalidation.
+  - Order management (`PENDING` -> `CONFIRMED` -> `SHIPPING` -> `DELIVERED` / `CANCELLED`) with automatic inventory restoration, Elasticsearch stock sync, and discount usage rollback upon cancellation.
+  - Discount code creator and usage inspector showing every order that redeemed a given code (with strict `<= 100%` percentage guard).
 
 ---
 
@@ -159,10 +160,10 @@ Full technical documentation and verification proofs are available in [`Bonus/RE
 
 | # | Bonus Feature | Score | Key Implementation Details |
 | :-: | :--- | :-: | :--- |
-| **1** | **CI/CD Pipeline (GitHub Actions)** | **`+0.5`** | Multi-stage workflow ([`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml)):<br/>• **Stage 1 (`lint-and-validate`)**: Enforces 100% pure JavaScript rule (`0` `.ts/.tsx` files), validates Prisma schema & all 3 Docker Compose configs.<br/>• **Stage 2 (`test-and-verify`)**: Spins up `postgres:16` & `redis:7` service containers, seeds catalog, builds Next.js production bundle, and runs automated E2E suites.<br/>• **Stage 3 (`docker-build`)**: Verifies production multi-stage Docker builds (`Dockerfile.api`, `Dockerfile.web`).<br/>• **Stage 4 (`deploy`)**: Automated production rollout upon merge to `main`. |
-| **2** | **Microservices & Async Redis Messaging** | **`+0.5`** | Deploys **8 containers** (`web`, `api` Gateway `:3001`, `product-service` `:3002`, `order-service` `:3003`, `user-service` `:3004`, `elasticsearch` `:9200`, `redis` `:6379`, `db` `:5434`). Services communicate asynchronously via Redis Pub/Sub (`aevo:events:bus`) with live telemetry at `GET /api/microservices/status` and `GET /api/microservices/events/history`. |
-| **3** | **AI-Powered Commerce Suite (`AEVO Intelligence v2`)** | **`+0.5`** | • **Multi-Turn Agentic AI Chatbot** (`POST /api/ai/chat` + `AiAssistantWidget`): Bilingual (EN/VI) concierge with conversation memory, page-context awareness, variant-level SKU matching, Markdown **Spec Comparison Tables**, **Multi-Category Setup Builder**, live **Discount/Loyalty lookup**, **Order Tracking (`AEVO-XXXXX`)**, and in-chat **Quick Add to Cart**.<br/>• **Visual Hardware Search by Image** (`POST /api/ai/image-search` + modal on `/products`): Analyzes uploaded PNG/JPG/WebP hardware images and returns ranked visual matches.<br/>• **Review Sentiment & Aspect Analysis** (`POST /api/ai/sentiment` + live badges on `/products/[slug]`): Bilingual sentiment scoring with negation handling and hardware aspect extraction (*thermals, performance, display, build, battery*). |
-| **4** | **Elasticsearch Search Engine** | **`+0.5`** | Dedicated search node (`:9200`) with inverted-index **BM25 multi-field ranking** (`name^4`, `brand^3.5`, `tags^2.5`, `category^2`, `description^1`), **Levenshtein fuzzy typo tolerance** (e.g., `"macbok"` -> `"MacBook"`), sub-millisecond edge-ngram autocomplete (`GET /api/search/suggest`), and live **Elasticsearch vs. PostgreSQL `ILIKE` benchmark** (`GET /api/search/benchmark`). |
+| **1** | **CI/CD Pipeline (GitHub Actions)** | **`+0.5`** | 4-stage workflow ([`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml)):<br/>• **Stage 1 (`lint-and-validate`)**: Enforces 100% pure JavaScript rule (`0` `.ts/.tsx` files), validates Prisma schema & **all 4 Docker Compose configs**, enforces **Next.js ESLint (`next/core-web-vitals`, `0` warnings)**, and runs **14 offline unit suites (`49` tests)**.<br/>• **Stage 2 (`test-and-verify`)**: Spins up `postgres:16` & `redis:7` service containers, seeds catalog, builds Next.js production bundle, and runs automated E2E suites (`compliance`, Phases 1–4, `security`, `phase6`).<br/>• **Stage 3 (`docker-build`)**: Verifies production multi-stage Docker builds (`Dockerfile.api`, `Dockerfile.web`).<br/>• **Stage 4 (`deploy`)**: Automated production rollout upon merge to `main`. |
+| **2** | **Microservices & Async Redis Messaging** | **`+0.5`** | Deploys **8 containers** (`web`, `api` Gateway `:3001`, `product-service` `:3002`, `order-service` `:3003`, `user-service` `:3004`, `elasticsearch` `:9200`, `redis` `:6379`, `db` `:5434`). Supports true reverse-proxy mode (`GATEWAY_PROXY_MODE=true`) with circuit-breaker & local fallback, `EMBEDDED_CONSUMERS=false` publisher-only gating, Redis Pub/Sub (`aevo:events:bus`) with **`SET NX` at-most-once event deduplication**, `node:zlib` compression, and graceful `SIGTERM`/`SIGINT` draining. Live telemetry at `GET /api/microservices/status` & `GET /api/microservices/events/history`. |
+| **3** | **AI-Powered Commerce Suite (`AEVO Intelligence v2`)** | **`+0.5`** | Modularized 5-file AI backend (`ai.routes.js`, `gemini.client.js`, `intent.parser.js`, `advisor.service.js`, `visual-search.service.js`) with a Redis-shared Gemini circuit-breaker:<br/>• **Multi-Turn Agentic AI Chatbot** (`POST /api/ai/chat` + `AiAssistantWidget`): Bilingual (EN/VI) concierge with conversation memory, page-context awareness, variant-level SKU matching, Markdown **Spec Comparison Tables**, **Multi-Category Setup Builder**, live **Discount/Loyalty lookup**, **Order Tracking (`AEVO-XXXXX`)**, and in-chat **Quick Add to Cart**.<br/>• **Visual Hardware Search by Image** (`POST /api/ai/image-search` + lazy-loaded modal on `/products`): Analyzes uploaded PNG/JPG/WebP hardware images and returns ranked visual matches.<br/>• **Review Sentiment & Aspect Analysis** (`POST /api/ai/sentiment` & cached `GET /api/ai/sentiment/product/:id`): Pre-indexed bilingual sentiment lexicon with negation handling and hardware aspect extraction (*thermals, performance, display, build, battery*). |
+| **4** | **Elasticsearch Search Engine** | **`+0.5`** | Dedicated search node (`:9200`) with **O(1) Edge-N-Gram prefix & bigram inverted-index** **BM25 multi-field ranking** (`name^4`, `brand^3.5`, `tags^2.5`, `category^2`, `description^1`), **1D Levenshtein fuzzy typo tolerance** (e.g., `"macbok"` -> `"MacBook"`), Redis search caching (`X-Cache`), dual-protocol **Official Elasticsearch 8.15.0** override (`docker-compose.elasticsearch.yml` with Query DSL + NDJSON `_bulk`), sub-millisecond autocomplete (`GET /api/search/suggest`), and live **Elasticsearch vs. PostgreSQL `ILIKE` benchmark** (`GET /api/search/benchmark`). |
 
 ---
 
@@ -170,11 +171,24 @@ Full technical documentation and verification proofs are available in [`Bonus/RE
 
 | Layer | Technologies Used |
 | :--- | :--- |
-| **Frontend (`apps/web`)** | Next.js 14.2 (App Router, Pure JavaScript), React 18.3, Tailwind CSS 3.4, Radix UI / shadcn/ui, Lucide Icons, Recharts, Socket.IO Client, Axios |
-| **Backend & Services (`apps/api`)** | Node.js 20, Express.js 4.19 (Pure JavaScript), Socket.IO 4.7, Prisma ORM 5.13, Passport.js (Google & Facebook OAuth 2.0), JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `express-validator`, `helmet`, `nodemailer` |
-| **Database & Caching** | PostgreSQL 16 (`postgres:16-alpine`), Redis 7 (`redis:7-alpine` via `ioredis` for sessions, rate limiting, Socket.IO adapter & microservice Pub/Sub) |
-| **Search & AI Engine** | Dedicated Elasticsearch Node (`:9200` BM25 + Fuzzy Levenshtein + Aggregations), Google Gemini / Bilingual Hardware AI Engine |
-| **DevOps, Scaling & QA** | Docker & Docker Compose (Standard, Microservices & Nginx Horizontal Scaling configs), GitHub Actions CI/CD, Playwright End-to-End Browser Testing |
+| **Frontend (`apps/web`)** | Next.js 14.2 (App Router, Pure JavaScript), React 18.3, Tailwind CSS 3.4, Radix UI / shadcn/ui, Lucide Icons, **Native `fetch` API Client** (in-flight GET deduplication & zero GET CORS preflight), lazy-loaded Recharts & Socket.IO Client, ESLint (`next/core-web-vitals`) |
+| **Backend & Services (`apps/api`)** | Node.js 20, Express.js 4.19 (Pure JavaScript), Socket.IO 4.7, Prisma ORM 5.13 (`20` models, `29` indexes), Passport.js (Google & Facebook OAuth 2.0), JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `express-validator`, `helmet`, `nodemailer`, zero-dependency `node:zlib` (Brotli/Gzip), graceful `SIGTERM` draining |
+| **Database & Caching** | PostgreSQL 16 (`postgres:16-alpine`), Redis 7 (`redis:7-alpine` via `ioredis` for Lua rate limiting, storefront/PDP/search/analytics/auth caching, Socket.IO adapter & microservice Pub/Sub deduplication) |
+| **Search & AI Engine** | Dedicated Elasticsearch Node (`:9200` O(1) prefix/bigram BM25 + Fuzzy Levenshtein + Official ES 8.15.0 dual-protocol), Google Gemini (Redis circuit-breaker) / Modular Bilingual Hardware AI Engine |
+| **DevOps, Scaling & QA** | Docker & Docker Compose (4 configs: Standard, Microservices, Official Elasticsearch 8, Nginx Horizontal Scaling), GitHub Actions CI/CD, `node:test` (`14` offline suites / `49` tests), Playwright E2E Browser Testing, Gitleaks secret scanning |
+
+---
+
+## Performance & Engineering Optimizations
+
+AEVO has undergone multi-wave performance, architecture, and security hardening with zero regressions in business logic:
+
+| Optimization Area | Key Engineering Improvements | Measured Impact / Verification |
+| :--- | :--- | :--- |
+| **Frontend JS Bundles** | Replaced `axios` with zero-dependency native `fetch` client (`apps/web/lib/api.js`) featuring in-flight GET deduplication & zero GET CORS preflight; lazy-loaded Recharts (`/admin`), Socket.IO (`/products/[slug]`), `VisualSearchModal`, and 814 KB Vietnam wards dataset; split EN/VI i18n bundles; expanded Radix `optimizePackageImports`. | • `/admin`: **`243 kB -> 127 kB`** (**`-116 kB`**, -47.7%)<br/>• `/products/[slug]`: **`160 kB -> 129 kB`** (**`-31 kB`**)<br/>• Checkout / Account: **`-73 to -77 kB`** (lazy VN wards)<br/>• All 18 main routes: **`-18 to -19 kB`** First Load JS |
+| **Database & SQL Efficiency** | Replaced full-table JS scans with SQL `groupBy`, `aggregate` (`_min`), and `$queryRaw` analytics; added 6 targeted composite PostgreSQL indexes (`29` total); batched variant lookups & stock deductions in `prisma.$transaction`; slimmed `ORDER_DETAIL_INCLUDE` (omitting bulky `product.description`); bounded `take` on orders & loyalty history. | Sub-millisecond indexed lookups, zero N+1 loops on checkout/orders/cart merge, and bounded payload sizes under load. |
+| **Caching, SSR & Compression** | Redis response caching (`X-Cache` HIT/MISS + mutation eviction) across `home-feed`, `sitemap`, `categories/:id`, PDP, reviews, search, analytics (20s), and AI sentiment; shared `ssr-fetch.js` (4s `AbortController` timeout across all SSR routes); zero-dependency `node:zlib` Brotli/Gzip middleware mounted on API Gateway & all microservices. | Lower p95 TTFB, smaller JSON responses over the wire, and bounded SSR fallback latency during upstream stalls. |
+| **Security, Resilience & QA** | Removed hardcoded secrets (`.env.example` template), fail-closed `/admin` middleware, Redis Lua sliding-window rate limiting (including `/api/discounts/validate/:code`), Redis-shared Gemini circuit-breaker, `SET NX` EventBus deduplication, and `utils/shutdown.js` graceful `SIGTERM`/`SIGINT` connection draining. | **`0`** ESLint errors/warnings across **`70`** frontend files · **`49/49`** offline unit tests passing (`14` suites) · **`0`** leaked secrets (Gitleaks). |
 
 ---
 
@@ -188,22 +202,23 @@ aevo/
 ├── apps/
 │   ├── api/                           # Express.js API Gateway & Microservice Runner
 │   │   ├── prisma/
-│   │   │   ├── schema.prisma          # PostgreSQL relational schema (15 models)
+│   │   │   ├── schema.prisma          # PostgreSQL relational schema (20 models, 29 indexes)
 │   │   │   ├── seed.js                # Idempotent database seeder (187 products)
 │   │   │   ├── apple-2026.json        # Curated Apple M3/M4/M5 hardware catalog
 │   │   │   └── products-2026.json     # PC components, GPUs, monitors & peripherals
 │   │   ├── src/
 │   │   │   ├── config/                # Database, Passport OAuth & environment config
 │   │   │   ├── microservices/         # Standalone microservice runner (:3002/:3003/:3004/:9200)
-│   │   │   ├── middleware/            # Stateless JWT auth, RBAC, rate-limit & validation
-│   │   │   ├── modules/               # Domain modules (auth, products, orders, cart, ai, search, admin...)
-│   │   │   ├── utils/                 # Redis client, EventBus, Elasticsearch BM25, Sentiment, Mailer
+│   │   │   ├── middleware/            # Stateless JWT auth, RBAC, Redis Lua rate-limit, zlib compression, gatewayRouter
+│   │   │   ├── modules/               # Domain modules (auth, products, orders, cart, modular ai/, search, analytics, admin...)
+│   │   │   ├── utils/                 # Redis client, EventBus (SET NX), Elasticsearch BM25, Sentiment, Mailer, shutdown.js
 │   │   │   └── server.js              # Main API Gateway & Socket.IO entrypoint (:3001)
-│   │   └── test/                      # Automated E2E & Playwright verification suites (Phase 1–6, UX/UI)
+│   │   └── test/                      # 14 offline unit suites (49 tests) + E2E & Playwright suites
 │   └── web/                           # Next.js 14 Storefront & Admin Control Panel (:3000)
+│       ├── .eslintrc.json             # Strict next/core-web-vitals ESLint config (0 warnings)
 │       ├── app/                       # App Router pages ((storefront), admin, auth routes)
-│       ├── components/                # Reusable UI, Product, Cart, AI Chatbot, Admin & Layout components
-│       ├── lib/                       # API client, Auth/Cart/I18n/Theme providers & utilities
+│       ├── components/                # Reusable UI, Product, Checkout, AI Chatbot/Markdown, Admin & Layout components
+│       ├── lib/                       # Native fetch API client, ssr-fetch, split i18n/, lazy vn-provinces-lite & providers
 │       └── styles/                    # Global Tailwind CSS & AEVO design tokens
 ├── Bonus/
 │   └── README.md                      # Detailed Bonus Features documentation & verification guide
@@ -235,13 +250,17 @@ Starts the entire AEVO ecosystem (Next.js Frontend, API Gateway, 3 Domain Micros
 
 ```bash
 # 1. Clone the repository
-git clone <your-repo-url>
-cd NodeFinal
+git clone https://github.com/iannwendy/aevo.git
+cd aevo
 
-# 2. Build and launch all 8 containers in detached mode
+# 2. Initialize environment variables from the secret-free template
+cp .env.example .env
+
+# 3. Build and launch all 8 containers in detached mode
 docker compose up -d --build
+# (or shortcut: npm run docker:up)
 
-# 3. Verify all services are healthy
+# 4. Verify all services are healthy
 docker compose ps
 ```
 
@@ -259,13 +278,16 @@ Once running, access the platform at:
 ```bash
 # Horizontal Scaling: 2 stateless API replicas (api-1, api-2) behind Nginx least_conn LB
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+# (shortcut: npm run docker:scale:up)
 
 # Dedicated Microservices Mode: API Gateway true reverse-proxy (GATEWAY_PROXY_MODE=true)
 # & publisher-only EventBus (EMBEDDED_CONSUMERS=false) with Redis SET NX deduplication
 docker compose -f docker-compose.yml -f docker-compose.microservices.yml up -d --build
+# (shortcut: npm run docker:microservices:up)
 
 # Official Elasticsearch 8.15.0 Single-Node Override (Query DSL + NDJSON _bulk, 256-512MB JVM)
 docker compose -f docker-compose.yml -f docker-compose.elasticsearch.yml up -d --build
+# (shortcut: npm run docker:elasticsearch:up)
 
 # Inspect the X-Instance-Id header across load-balanced requests
 curl -i http://localhost:3001/health
@@ -283,7 +305,7 @@ npm install
 docker compose up -d db redis
 
 # 3. Configure environment variables
-cp .env.example .env 2>/dev/null || true
+cp .env.example .env
 
 # 4. Generate Prisma client, push schema, and seed demo data
 npm run db:generate
@@ -338,25 +360,28 @@ npm run dev
 | Domain | Key Endpoints | Description |
 | :--- | :--- | :--- |
 | **Auth & Identity** | `POST /api/auth/register`<br/>`POST /api/auth/login`<br/>`GET /api/auth/google` · `GET /api/auth/facebook` | Passwordless-initial registration (auto-generates temp password + reset link), JWT login, and Social OAuth 2.0. |
-| **Catalog & Products** | `GET /api/products`<br/>`GET /api/products/:slug`<br/>`GET /api/categories` | Paginated catalog with multi-filter/sort, product detail with independent SKU variants, and category listings. |
-| **Elasticsearch** | `GET /api/search/elasticsearch?q=...&fuzzy=true`<br/>`GET /api/search/suggest?q=...`<br/>`GET /api/search/benchmark` | BM25 relevance search with Levenshtein typo correction, instant autocomplete, and live ES vs. PostgreSQL latency benchmark. |
-| **AI Commerce** | `POST /api/ai/chat`<br/>`POST /api/ai/image-search`<br/>`POST /api/ai/sentiment` | Bilingual hardware recommendation chatbot, visual hardware image matcher, and review sentiment/aspect analyzer. |
-| **Cart, Checkout & Orders** | `GET /api/cart` · `POST /api/cart/items`<br/>`POST /api/orders`<br/>`GET /api/discounts/validate/:code` | Real-time guest/member cart, 5-step order creation with loyalty & rate-limited discount validation, and status tracking. |
+| **Catalog & Products** | `GET /api/products` · `GET /api/products/home-feed`<br/>`GET /api/products/:slug` · `GET /api/products/sitemap`<br/>`GET /api/categories` · `GET /api/categories/:id` | Paginated catalog with SQL `groupBy` rating filter, Redis-cached home feed/PDP/sitemap/categories, and independent SKU variants. |
+| **Elasticsearch** | `GET /api/search/elasticsearch?q=...&fuzzy=true`<br/>`GET /api/search/suggest?q=...`<br/>`GET /api/search/benchmark` | O(1) prefix/bigram BM25 search with Levenshtein typo correction, Redis caching (`X-Cache`), autocomplete, and live ES vs. PostgreSQL benchmark. |
+| **AI Commerce** | `POST /api/ai/chat`<br/>`POST /api/ai/image-search`<br/>`POST /api/ai/sentiment` · `GET /api/ai/sentiment/product/:id` | Bilingual hardware recommendation chatbot (Redis Gemini circuit-breaker), visual hardware image matcher, and cached review sentiment/aspect analyzer. |
+| **Cart, Checkout & Orders** | `GET /api/cart` · `POST /api/cart/items`<br/>`POST /api/orders`<br/>`GET /api/discounts/validate/:code` | Real-time guest/member cart, 5-step atomic order creation with loyalty & rate-limited discount validation, and status tracking. |
 | **Microservices Bus** | `GET /api/microservices/status`<br/>`POST /api/microservices/events/publish`<br/>`GET /api/microservices/events/history` | Inspect microservice health, publish domain events over Redis Pub/Sub (`aevo:events:bus`) with `SET NX` deduplication, and view consumer ACKs. |
-| **Admin Control** | `GET /api/analytics/simple`<br/>`GET /api/analytics/advanced`<br/>`CRUD /api/products · /api/orders · /api/users · /api/discounts` | SQL-aggregated store KPIs, timeframe analytics (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `CUSTOM`), and full store governance. |
+| **Admin Control** | `GET /api/analytics/simple`<br/>`GET /api/analytics/advanced`<br/>`CRUD /api/products · /api/orders · /api/users · /api/discounts` | SQL-aggregated store KPIs (20s Redis cache), timeframe analytics (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `CUSTOM`), and full store governance. |
 
 ---
 
-## Automated E2E Verification & Testing
+## Automated Verification & Testing
 
-AEVO includes an extensive suite of automated end-to-end API, security, and headless Chromium (Playwright) browser tests located in [`apps/api/test/`](./apps/api/test):
+AEVO includes an extensive suite of offline unit tests, ESLint quality gates, compliance checks, and headless Chromium (Playwright) E2E suites located in [`apps/api/test/`](./apps/api/test):
 
 ```bash
-# Run all 11 offline unit & architectural optimization suites (37 tests, zero DB required)
+# Run all 14 offline unit & optimization suites (49 tests, zero DB required)
 npm run test:unit:all
 
-# Run strict Next.js ESLint check across all frontend files (0 errors, 0 warnings)
+# Run strict Next.js ESLint check across all 70 frontend files (0 errors, 0 warnings)
 npm run lint:web
+
+# Run Academic & Architecture Compliance Verification Suite (COMP-01 .. COMP-18)
+npm run test:compliance
 
 # Run the 40-test Playwright UX/UI & Chrome DevTools Verification Suite (UX-01 .. UX-40)
 npm run test:ux-ui
