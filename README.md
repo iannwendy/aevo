@@ -70,28 +70,28 @@
 
 ```mermaid
 flowchart LR
-    Client["Browser / Client\nNext.js 14 Storefront & Admin"] --> Web["web (:3000)\nNext.js 14 App Router\nNative fetch + SSR Timeout"]
+    Client["Browser · Storefront & Admin UI"] --> Web["web (:3000) · Next.js 14 App Router"]
     Client -.->|"WebSocket (Socket.IO)"| Gateway
-    Web --> LB["Nginx LB (scale.yml)\nleast_conn · optional"]
-    LB --> Gateway["api (:3001)\nStateless Express Gateway\nAuth · Lua RateLimit · zlib · Proxy"]
+    Web --> LB["Nginx LB (scale.yml) · least_conn"]
+    LB --> Gateway["api (:3001) · Stateless Express Gateway"]
 
-    Gateway -->|"HTTP Proxy / Local"| ProdSvc["product-service (:3002)\nCatalog · Reviews · ES Sync"]
-    Gateway -->|"HTTP Proxy / Local"| OrdSvc["order-service (:3003)\nCart · Checkout · Discounts"]
-    Gateway -->|"HTTP Proxy / Local"| UserSvc["user-service (:3004)\nAuth · Addresses · Loyalty"]
+    Gateway -->|"Proxy / Local"| ProdSvc["product-service (:3002) · Catalog & ES Sync"]
+    Gateway -->|"Proxy / Local"| OrdSvc["order-service (:3003) · Cart & Orders"]
+    Gateway -->|"Proxy / Local"| UserSvc["user-service (:3004) · Auth & Loyalty"]
 
-    Gateway <-->|"Pub/Sub · SET NX · Cache"| Redis[("redis (:6379)\nRedis 7 Alpine")]
+    Gateway <-->|"Pub/Sub · SET NX · Cache"| Redis[("redis (:6379) · Redis 7")]
     ProdSvc <--> Redis
     OrdSvc <--> Redis
     UserSvc <--> Redis
 
-    Gateway --> PG[("db (:5434)\nPostgreSQL 16 · Prisma\n20 Models · 29 Indexes")]
+    Gateway --> PG[("db (:5434) · PostgreSQL 16 (20 Models, 29 Indexes)")]
     ProdSvc --> PG
     OrdSvc --> PG
     UserSvc --> PG
 
-    Gateway <--> ES[("elasticsearch (:9200)\nBM25 + Fuzzy / Official ES 8.15")]
+    Gateway <--> ES[("elasticsearch (:9200) · BM25 + Fuzzy / ES 8.15")]
     ProdSvc --> ES
-    Gateway -.->|"Redis Circuit-Breaker"| Gemini["Google Gemini AI\nFallback: Built-in RAG"]
+    Gateway -.->|"Redis Circuit-Breaker"| Gemini["Google Gemini AI · Built-in RAG Fallback"]
 ```
 
 **Supported Deployment Topologies** (validated in CI):
@@ -442,7 +442,7 @@ node apps/api/test/security.e2e.js
 <div align="center">
 
 **`aevo.` — Technology, refined.**  
-Built for the **Node.js Final Project** · Next.js 14 · Express.js · PostgreSQL 16 · Redis 7 · Elasticsearch · Docker  
-[Back to Top ↑](#aevo--premium-computing-refined)
+Course: **Web Programming with Node.js (502070) — Final Project** · Next.js 14 · Express.js · PostgreSQL 16 · Redis 7 · Elasticsearch · Docker  
+[Repository](https://github.com/iannwendy/aevo) · [Back to Top ↑](#aevo--premium-computing-refined)
 
 </div>
