@@ -1,5 +1,3 @@
-import axios from 'axios';
-
 export const API_URL =
   typeof window !== 'undefined' &&
   window.location.hostname !== 'localhost' &&
@@ -7,18 +5,147 @@ export const API_URL =
     ? window.location.origin
     : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-const apiClient = axios.create({
-  baseURL: `${API_URL}/api`,
-  withCredentials: true,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+const BASE_URL = `${API_URL}/api`;
+const inflightGets = new Map();
 
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => Promise.reject(error)
-);
+function buildUrl(path, params) {
+  const fullPath = path.startsWith('http://') || path.startsWith('https://')
+    ? path
+    : `${BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+
+  if (!params || typeof params !== 'object') {
+    return fullPath;
+  }
+
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== null) {
+          searchParams.append(key, String(item));
+        }
+      }
+    } else {
+      searchParams.append(key, String(value));
+    }
+  }
+
+  const qs = searchParams.toString();
+  if (!qs) return fullPath;
+  return `${fullPath}${fullPath.includes('?') ? '&' : '?'}${qs}`;
+}
+
+async function parseResponseBody(res) {
+  if (res.status === 204 || res.status === 205) {
+    return null;
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+async function executeRequest(method, path, data, config = {}) {
+  const upperMethod = String(method || 'GET').toUpperCase();
+  const url = buildUrl(path, config.params);
+  const canDedup =
+    upperMethod === 'GET' && !config.signal && !config.headers;
+
+  if (canDedup && inflightGets.has(url)) {
+    return inflightGets.get(url);
+  }
+
+  const headers = {
+    Accept: 'application/json',
+    ...(config.headers || {}),
+  };
+
+  let body;
+  if (data !== undefined && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+    if (typeof FormData !== 'undefined' && data instanceof FormData) {
+      body = data;
+    } else if (typeof data === 'string') {
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      body = data;
+    } else {
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      body = JSON.stringify(data);
+    }
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(url, {
+        method: upperMethod,
+        credentials: 'include',
+        headers,
+        body,
+        signal: config.signal,
+      });
+
+      const parsedData = await parseResponseBody(res);
+
+      if (!res.ok) {
+        const message =
+          (parsedData && (parsedData.error || parsedData.message)) ||
+          `Request failed with status code ${res.status}`;
+        const err = new Error(message);
+        err.isAxiosError = true;
+        err.status = res.status;
+        err.response = {
+          status: res.status,
+          statusText: res.statusText,
+          data: parsedData,
+          headers: res.headers,
+        };
+        throw err;
+      }
+
+      return {
+        data: parsedData,
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      };
+    } finally {
+      if (canDedup) {
+        inflightGets.delete(url);
+      }
+    }
+  })();
+
+  if (canDedup) {
+    inflightGets.set(url, promise);
+  }
+
+  return promise;
+}
+
+const apiClient = {
+  request: (config = {}) =>
+    executeRequest(config.method || 'GET', config.url || '', config.data, config),
+  get: (url, config) => executeRequest('GET', url, undefined, config),
+  post: (url, data, config) => executeRequest('POST', url, data, config),
+  put: (url, data, config) => executeRequest('PUT', url, data, config),
+  patch: (url, data, config) => executeRequest('PATCH', url, data, config),
+  delete: (url, config) => executeRequest('DELETE', url, config?.data, config),
+};
 
 export default apiClient;
 

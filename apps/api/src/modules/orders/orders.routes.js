@@ -233,17 +233,27 @@ router.post(
       });
     }
 
-    // Validate discount code
+    // Validate discount code & loyalty points in parallel (independent pre-tx reads)
     let discountAmount = 0;
     let discountId = null;
     let discountMaxUses = null;
 
-    if (discountCode && String(discountCode).trim()) {
-      const cleanCode = String(discountCode).trim().toUpperCase();
-      const discount = await prisma.discount.findUnique({
-        where: { code: cleanCode },
-      });
+    if (!req.user && pointsToRedeem > 0) {
+      return res.status(400).json({ error: 'Loyalty points require an account' });
+    }
 
+    const cleanCode = discountCode && String(discountCode).trim()
+      ? String(discountCode).trim().toUpperCase()
+      : null;
+
+    const [discount, loyaltyUser] = await Promise.all([
+      cleanCode ? prisma.discount.findUnique({ where: { code: cleanCode } }) : Promise.resolve(null),
+      req.user
+        ? prisma.user.findUnique({ where: { id: req.user.id }, select: { loyaltyPoints: true } })
+        : Promise.resolve(null),
+    ]);
+
+    if (cleanCode) {
       if (!discount || !discount.isActive) {
         return res.status(400).json({ error: 'Invalid or inactive discount code' });
       }
@@ -263,17 +273,8 @@ router.post(
       }
     }
 
-    // Validate loyalty points against the user's balance
-    if (req.user) {
-      const user = await prisma.user.findUnique({
-        where: { id: req.user.id },
-        select: { loyaltyPoints: true },
-      });
-      if (pointsToRedeem > (user?.loyaltyPoints || 0)) {
-        return res.status(400).json({ error: 'Not enough loyalty points' });
-      }
-    } else if (pointsToRedeem > 0) {
-      return res.status(400).json({ error: 'Loyalty points require an account' });
+    if (req.user && pointsToRedeem > (loyaltyUser?.loyaltyPoints || 0)) {
+      return res.status(400).json({ error: 'Not enough loyalty points' });
     }
 
     const {
@@ -292,15 +293,24 @@ router.post(
     let autoAccountCredentials = null;
 
     const order = await prisma.$transaction(async (tx) => {
-      // 1. Deduct inventory atomically
+      // 1. Deduct inventory atomically (aggregated per variantId & executed in parallel)
+      const deductByVariant = new Map();
       for (const item of sourceItems) {
-        const result = await tx.productVariant.updateMany({
-          where: { id: item.variantId, inventory: { gte: item.quantity } },
-          data: { inventory: { decrement: item.quantity } },
-        });
-        if (result.count === 0) {
-          throw Object.assign(new Error('Insufficient inventory'), { status: 400 });
-        }
+        deductByVariant.set(
+          item.variantId,
+          (deductByVariant.get(item.variantId) || 0) + item.quantity
+        );
+      }
+      const deductResults = await Promise.all(
+        Array.from(deductByVariant.entries()).map(([variantId, qty]) =>
+          tx.productVariant.updateMany({
+            where: { id: variantId, inventory: { gte: qty } },
+            data: { inventory: { decrement: qty } },
+          })
+        )
+      );
+      if (deductResults.some((result) => result.count === 0)) {
+        throw Object.assign(new Error('Insufficient inventory'), { status: 400 });
       }
 
       // 2. Claim discount usage atomically

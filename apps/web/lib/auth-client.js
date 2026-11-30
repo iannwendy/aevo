@@ -25,42 +25,54 @@ export const API_URL =
  */
 export const GOOGLE_AUTH_URL = `${API_URL}/api/auth/google`;
 
+let inflightProfilePromise = null;
+
 /**
- * Read the current session.
+ * Read the current session (deduplicates concurrent in-flight requests on mount).
  * Never throws. Returns:
  *   { status: 'ok', user }
  *   { status: 'unauthenticated', error }
  *   { status: 'error', error }   (network / 5xx / non-JSON)
  */
 export async function fetchProfile() {
-  try {
-    const res = await fetch(`${API_URL}/api/auth/profile?optional=1`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    });
-
-    if (res.status === 401) {
-      return { status: 'unauthenticated', error: 'Not signed in' };
-    }
-
-    if (!res.ok) {
-      return { status: 'error', error: `Request failed (${res.status})` };
-    }
-
-    const user = await res.json();
-    if (!user || user.authenticated === false || !user.id) {
-      return { status: 'unauthenticated', error: 'Not signed in' };
-    }
-
-    return { status: 'ok', user };
-  } catch {
-    return {
-      status: 'error',
-      error: 'Could not reach the server. Please try again.',
-    };
+  if (inflightProfilePromise) {
+    return inflightProfilePromise;
   }
+
+  inflightProfilePromise = (async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/auth/profile?optional=1`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+
+      if (res.status === 401) {
+        return { status: 'unauthenticated', error: 'Not signed in' };
+      }
+
+      if (!res.ok) {
+        return { status: 'error', error: `Request failed (${res.status})` };
+      }
+
+      const user = await res.json();
+      if (!user || user.authenticated === false || !user.id) {
+        return { status: 'unauthenticated', error: 'Not signed in' };
+      }
+
+      return { status: 'ok', user };
+    } catch {
+      return {
+        status: 'error',
+        error: 'Could not reach the server. Please try again.',
+      };
+    } finally {
+      inflightProfilePromise = null;
+    }
+  })();
+
+  return inflightProfilePromise;
 }
 
 /**

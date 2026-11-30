@@ -17,6 +17,7 @@ const prisma = require('../utils/prisma');
 const { isAllowedOrigin } = require('../config/origins');
 const { sanitizeRequest } = require('../utils/security');
 const { errorHandler, notFoundHandler } = require('../middleware/errorHandler');
+const { createCompressionMiddleware } = require('../middleware/compression');
 const { INSTANCE_ID, getRedisStatus } = require('../utils/redis');
 const { EVENT_CHANNEL, getEventHistory } = require('../utils/eventBus');
 const { registerAllDomainConsumers } = require('./domain-consumers');
@@ -50,6 +51,7 @@ async function startElasticsearchNode() {
   );
   app.use(express.json({ limit: '2mb' }));
   app.use('/_bulk', express.text({ type: 'application/x-ndjson', limit: '4mb' }));
+  app.use(createCompressionMiddleware({ threshold: 1024 }));
   app.use(sanitizeRequest);
   app.use((req, res, next) => {
     res.setHeader('X-Aevo-Es-Node', '1');
@@ -189,6 +191,7 @@ async function startDomainMicroservice() {
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
   app.use(cookieParser());
+  app.use(createCompressionMiddleware({ threshold: 1024 }));
   app.use(sanitizeRequest);
 
   app.use((req, res, next) => {

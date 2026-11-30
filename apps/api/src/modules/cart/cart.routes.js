@@ -119,13 +119,16 @@ async function resolveOrCreateCart(req, res) {
           where: { id: { in: variantIds } },
         });
         const variantMap = new Map(variants.map((v) => [v.id, v]));
+        const userItemsByVariant = new Map(
+          (userCart.items || []).map((i) => [i.variantId, i])
+        );
         const txOps = [];
 
         for (const gItem of guestCart.items) {
           const variant = variantMap.get(gItem.variantId);
           if (!variant || variant.inventory <= 0) continue;
 
-          const existing = userCart.items.find((i) => i.variantId === gItem.variantId);
+          const existing = userItemsByVariant.get(gItem.variantId);
           if (existing) {
             const mergedQty = Math.min(variant.inventory, existing.quantity + gItem.quantity);
             txOps.push(
@@ -223,10 +226,10 @@ router.post('/items', optionalAuth, async (req, res) => {
       return res.status(400).json({ error: 'Quantity must be a positive integer' });
     }
 
-    // Check variant exists and has inventory before modifying cart
+    // Check variant exists and has inventory before modifying cart (slim select avoids full Product JOIN)
     const variant = await prisma.productVariant.findUnique({
       where: { id: variantId },
-      include: { product: true },
+      select: { id: true, isActive: true, inventory: true },
     });
 
     if (!variant || !variant.isActive) {
