@@ -207,6 +207,14 @@ The single-administrator suite (`admin@aevo.com`) combines a **Simple KPI Dashbo
 - **Caching & Transport**: Redis read-through caching (`X-Cache` HIT/MISS + instant mutation eviction) across `home-feed`, `sitemap`, `categories/:id`, PDP, reviews, search, analytics (20s), and AI sentiment; zero-dependency `node:zlib` Brotli/Gzip compression on API Gateway & all microservices.
 - **Security & Reliability**: Secret-free `.env.example`, fail-closed `/admin` middleware, Redis Lua sliding-window rate limiting (including public `/api/discounts/validate/:code`), Redis-shared Gemini circuit-breaker, `SET NX` EventBus deduplication, and idempotent `SIGTERM`/`SIGINT` connection draining (`utils/shutdown.js`).
 
+### 6.3. Security & Compliance Highlights
+
+Verified against **OWASP Top 10 (2021)** via `30` E2E security checks ([`security.e2e.js`](./apps/api/test/security.e2e.js), `SEC-01` .. `SEC-30`) and offline unit assertions ([`docs/SECURITY_REPORT.md`](./docs/SECURITY_REPORT.md) · [`docs/E2E_REQUIREMENT_AUDIT.md`](./docs/E2E_REQUIREMENT_AUDIT.md)):
+
+- **Access Control & Identity**: Single-admin enforcement (`admin@aevo.com`), fail-closed Edge `/admin` JWT validation (`403` when `JWT_SECRET` is unset), BOLA/IDOR ownership guards on orders/cart/addresses/variants, and instant `invalidateAuthUserCache` revocation on account ban.
+- **Injection, SSRF & XSS Defense**: Unicode-escaped SSR JSON-LD (`\u003c`, `\u003e`, `\u0026`), recursive prototype-pollution & null-byte sanitizer (`Date`-safe), strict image URL SSRF/credential filter, and HMAC-SHA256 `X-Internal-Sync-Token` protection on Elasticsearch write routes.
+- **Transactional Integrity & Abuse Control**: Atomic `prisma.$transaction` stock deduction, single-use password reset token consumption (TOCTOU-proof), discount percentage `<= 100%` guard, Redis Lua rate limiting, and **0 leaked secrets** verified by Gitleaks.
+
 ---
 
 ## 7. Tech Stack
