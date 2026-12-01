@@ -52,6 +52,7 @@
 13. [Automated Verification & Testing](#13-automated-verification--testing)
 14. [Documentation Index](#14-documentation-index)
 15. [Contributing & Branch Workflow](#15-contributing--branch-workflow)
+16. [Troubleshooting & FAQ](#16-troubleshooting--faq)
 
 ---
 
@@ -453,6 +454,18 @@ node apps/api/test/security.e2e.js
    npm run lint:web        # 0 ESLint errors and 0 warnings across apps/web
    ```
 4. **Pull Request & CI**: Open a PR targeting `main`, request team code review, and confirm all GitHub Actions checks (**Validate Schema & Compliance**, **Verify Docker Container Builds**, **Build & Run E2E Test Suites**) are green before merging.
+
+---
+
+## 16. Troubleshooting & FAQ
+
+| Issue | Resolution |
+| :--- | :--- |
+| **Port already in use (`3000`, `3001`, `5434`, `6379`, `9200`)** | Stop conflicting local services or run `npm run docker:down` before restarting the stack. |
+| **Prisma Client out of sync after pulling schema updates** | Run `npm run db:generate && npm run db:push` (or rebuild API container with `docker compose up -d --build api`). |
+| **Elasticsearch results empty or stale after bulk edits** | Trigger a full index rebuild via `curl -X POST http://localhost:3001/api/search/reindex`. |
+| **Running tests without Docker, PostgreSQL, or Redis** | Run `npm run test:unit:all` — all 14 unit suites (`49` tests) run 100% offline with zero external dependencies. |
+| **Missing `GEMINI_API_KEY`, OAuth, or SMTP credentials** | All third-party integrations are optional: AI auto-falls back to the built-in Hardware Advisor RAG, OAuth returns `503` gracefully, and SMTP logs previews to console. |
 
 ---
 
