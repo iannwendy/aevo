@@ -421,6 +421,15 @@ npm run dev
 | **Microservices Bus** | `GET /api/microservices/status`<br/>`POST /api/microservices/events/publish` · `GET /api/microservices/events/history` | Inspect service topology, publish Redis Pub/Sub events (`SET NX` dedup), and verify asynchronous consumer ACKs. |
 | **Admin Control** | `GET /api/analytics/simple` · `GET /api/analytics/advanced`<br/>`CRUD /api/products · /api/orders · /api/users · /api/discounts` | SQL-aggregated KPIs (20s Redis cache), timeframe analytics (`YEAR`, `QUARTER`, `MONTH`, `WEEK`, `CUSTOM`), and governance. |
 
+### Real-Time Socket.IO Events & Redis Pub/Sub Channels
+
+| Transport | Room / Channel / Event | Purpose |
+| :--- | :--- | :--- |
+| **Socket.IO Rooms** | `join-product` / `leave-product` → `product-<productId>` | Subscribe/unsubscribe active product detail pages for real-time updates |
+| **Socket.IO Events** | `new-review` · `review-updated` · `review-deleted` | Stream sentiment-enriched review mutations live across connected browsers |
+| **Socket.IO Bridge** | `aevo:socket:events` (Redis Pub/Sub) | Rebroadcast Socket.IO room events across horizontally scaled API replicas |
+| **Microservices Bus** | `aevo:events:bus` · `aevo:events:acks` · `aevo:events:history` | Asynchronous domain event delivery (`ORDER_CREATED`, `ORDER_CANCELLED`, `LOYALTY_UPDATED`, `REVIEW_SUBMITTED`) with `SET NX` deduplication |
+
 ---
 
 ## 13. Automated Verification & Testing
