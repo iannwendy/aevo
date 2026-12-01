@@ -51,6 +51,7 @@
 12. [API Reference Overview](#12-api-reference-overview)
 13. [Automated Verification & Testing](#13-automated-verification--testing)
 14. [Documentation Index](#14-documentation-index)
+15. [Contributing & Branch Workflow](#15-contributing--branch-workflow)
 
 ---
 
@@ -436,6 +437,22 @@ node apps/api/test/security.e2e.js
 | [**`docs/E2E_TEST_PLAN.md`**](./docs/E2E_TEST_PLAN.md) · [**`docs/UX_UI_TEST_PLAN.md`**](./docs/UX_UI_TEST_PLAN.md) | Phases 1–6 API E2E & 40-test Playwright UX/UI test plans |
 | [**`docs/UX_UI_120FPS_OPTIMIZATION_PLAN.md`**](./docs/UX_UI_120FPS_OPTIMIZATION_PLAN.md) | 120 FPS motion architecture & GPU-composited transitions |
 | [**`docs/I18N_TEST_PLAN.md`**](./docs/I18N_TEST_PLAN.md) | Bilingual (`ENG` / `VIE`) parity & localization test plan |
+
+---
+
+## 15. Contributing & Branch Workflow
+
+1. **Branching**: Create a dedicated feature branch from `main` (e.g., `feat/<scope>` or `fix/<scope>`). Never commit directly to `main`.
+2. **Engineering Guardrails**:
+   - Keep `apps/api` and `apps/web` **100% pure JavaScript** (`0` `.ts`/`.tsx` files).
+   - Never hardcode credentials or API keys; update `.env.example` when introducing new variables and verify with `gitleaks protect --staged`.
+   - Maintain single-admin boundaries (`admin@aevo.com`) and zero regressions across existing `data-testid` selectors.
+3. **Pre-PR Verification**:
+   ```bash
+   npm run test:unit:all   # All 14 offline unit suites (49 tests) must pass
+   npm run lint:web        # 0 ESLint errors and 0 warnings across apps/web
+   ```
+4. **Pull Request & CI**: Open a PR targeting `main`, request team code review, and confirm all GitHub Actions checks (**Validate Schema & Compliance**, **Verify Docker Container Builds**, **Build & Run E2E Test Suites**) are green before merging.
 
 ---
 
