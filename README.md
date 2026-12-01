@@ -344,6 +344,24 @@ npm run dev
 
 </details>
 
+<details>
+<summary><strong>Root NPM Workspace Scripts Reference (from <code>package.json</code>)</strong></summary>
+
+| Script | Scope | Description |
+| :--- | :---: | :--- |
+| `npm run dev` / `npm run start` | Full Stack | Run Next.js (`:3000`) and Express API (`:3001`) concurrently |
+| `npm run build` / `npm run lint:web` | Quality | Build both workspaces / run strict ESLint (`0` warnings) |
+| `npm run db:generate` · `db:push` · `db:seed` | Database | Generate Prisma Client, push schema (`20` models) & seed `187` products |
+| `npm run docker:up` / `npm run docker:down` | Docker | Launch or stop the standard 8-container full-stack environment |
+| `npm run docker:scale:up` | Scaling | Start 2 stateless API replicas behind Nginx `least_conn` LB |
+| `npm run docker:microservices:up` | Microservices | Start API Gateway proxy mode with Redis `SET NX` dedup |
+| `npm run docker:elasticsearch:up` | Search | Start Official Elasticsearch 8.15.0 single-node override |
+| `npm run test:unit:all` | Offline QA | Run all `14` offline unit & optimization suites (`49` tests) |
+| `npm run test:compliance` · `test:phase6` · `test:ux-ui` | Live E2E | Run compliance (`COMP-01..18`), Phase 6 bonus, and Playwright UX suites |
+| `npm run test:perf-seo` · `npm run test:120fps` | Perf E2E | Run Core Web Vitals/SEO and 120 FPS motion verification suites |
+
+</details>
+
 ---
 
 ## 10. Default Credentials & Discount Codes
