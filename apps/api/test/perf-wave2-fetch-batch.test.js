@@ -13,7 +13,12 @@
  * 4. PERF2-04: orders.routes.js parallelizes pre-tx discount/loyalty reads & atomic inventory
  *    deduction (`deductByVariant`); cart.routes.js uses O(1) Map merge & slim variant select.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

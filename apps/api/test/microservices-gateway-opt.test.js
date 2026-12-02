@@ -12,7 +12,12 @@
  * 3. MS-OPT-03: Cross-platform root `package.json` scripts (uses `concurrently`, `docker compose` v2,
  *    and `test:unit:all` covering all 10 modules) + `SEC-23` proxy SSRF/traversal guards preserved.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

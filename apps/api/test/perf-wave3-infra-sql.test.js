@@ -13,7 +13,12 @@
  * 4. PERF3-04: `Dockerfile.api` & `Dockerfile.web` clean npm cache & disable audit/fund noise
  *    while preserving IPv4 DNS order & Prisma generation.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

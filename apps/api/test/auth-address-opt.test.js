@@ -7,7 +7,12 @@
  * 3. Modular auth.service.js with atomic single-use password reset token consumption (no TOCTOU race)
  * 4. Transactional profile + default address update & hardened OAuth link cookie attributes
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

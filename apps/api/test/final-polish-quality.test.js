@@ -12,7 +12,12 @@
  * 4. POL-04: README.md & CI workflow document/wire docker-compose.elasticsearch.yml,
  *    test:unit:all, and apps/web ESLint quality gate.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

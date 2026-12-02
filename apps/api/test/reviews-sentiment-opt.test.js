@@ -10,7 +10,12 @@
  * 3. REV-OPT-03: Pre-indexed token/phrase sentiment engine + bounded LRU memoization eliminating substring
  *    aspect false-positives ('typing' != 'pin', 'frame' != 'ram', 'chips' != 'ips') while preserving AI-03 parity.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -12,7 +12,12 @@
  *    skips duplicate client profile/cart fetches when SSR initialUser/initialCart are hydrated,
  *    and preserves 100% of COMP-07/09/15/16/17, DM-12/13, FPS-09 & ANIM-05 invariants.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

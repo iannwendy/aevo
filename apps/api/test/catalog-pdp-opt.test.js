@@ -11,7 +11,12 @@
  * 3. CAT-OPT-03: Modular products.service.js, lazy-loaded VisualSearchModal.js (next/dynamic),
  *    memoized ProductReviewsSection.js, zero React Hooks lint warnings, and 100% COMP/FPS/DM parity.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

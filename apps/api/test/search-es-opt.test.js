@@ -10,7 +10,12 @@
  *    /api/search/suggest, automatic eviction on /api/search/reindex & invalidateStorefrontCache(),
  *    and SEC-25 input length bounds preserved.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
