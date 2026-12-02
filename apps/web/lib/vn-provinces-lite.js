@@ -154,7 +154,10 @@ function isValidTwoTierWardLabel(wardValue) {
   const trimmed = wardValue.trim();
   if (!trimmed || trimmed.length > 120) return false;
   if (/^(Quận|Huyện|Thị xã|District)\b/i.test(trimmed)) return false;
-  return /^(Phường|Xã|Đặc khu)\s+\S+/i.test(trimmed) || /\b(Ward|Commune|Special Zone)$/i.test(trimmed);
+  return (
+    /^(Phường|Xã|Đặc khu)\s+\S+/i.test(trimmed) ||
+    /\b(Ward|Commune|Special Zone|Special administrative region)$/i.test(trimmed)
+  );
 }
 
 function formatVnAddress(addr, separator = ', ') {

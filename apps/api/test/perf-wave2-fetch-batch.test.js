@@ -45,6 +45,12 @@ test('PERF2-01: apps/web/lib/api.js uses native fetch (no axios), avoids GET Con
     false,
     'apps/web/lib/api.js must not import heavy axios library'
   );
+  const webPkg = JSON.parse(fs.readFileSync(path.join(WEB_DIR, 'package.json'), 'utf8'));
+  assert.equal(
+    webPkg.dependencies?.axios,
+    undefined,
+    'Unused axios dependency must be removed from apps/web/package.json'
+  );
 
   let cartGetCalls = 0;
   let lastGetContentType = 'unset';

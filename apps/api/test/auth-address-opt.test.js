@@ -57,6 +57,21 @@ test('AUTH-OPT-01: vn-provinces-lite.js resolves all 34 provinces & formats addr
     }),
     '45 Nguyễn Huệ, Thành phố Hồ Chí Minh'
   );
+
+  // All 13 English "Special administrative region" (Đặc khu) ward labels must be preserved
+  assert.equal(
+    lite.isValidTwoTierWardLabel('Con Dao Special administrative region'),
+    true,
+    'isValidTwoTierWardLabel must accept English Đặc khu "Special administrative region" labels'
+  );
+  assert.equal(
+    lite.formatVnAddress({
+      address: '10 Tôn Đức Thắng',
+      ward: 'Phu Quoc Special administrative region',
+      city: 'An Giang',
+    }),
+    '10 Tôn Đức Thắng, Phu Quoc Special administrative region, Tỉnh An Giang'
+  );
 });
 
 test('AUTH-OPT-02: VnAddressSelector lazy-loads vn-admin-index, preserves FPS-10/11 invariants, and adds WCAG keyboard support', () => {

@@ -217,6 +217,10 @@ test('HOME-OPT-03: I18n splits shared/en/vi modules, removes static dual-diction
     providerSrc.includes("import('./vi')"),
     "lib/i18n/index.js should lazy-load './vi' dictionary chunk"
   );
+  assert.ok(
+    providerSrc.includes('desiredLocaleRef'),
+    'lib/i18n/index.js must guard rapid locale toggles with desiredLocaleRef'
+  );
 
   const layoutSrc = fs.readFileSync(path.join(WEB_DIR, 'app/layout.js'), 'utf8');
   assert.ok(
