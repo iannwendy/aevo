@@ -337,13 +337,19 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
+    const normalizedIsActive = isActive !== undefined ? Boolean(isActive) : undefined;
+
     if (id === req.user.id) {
-      if (isActive === false) {
+      if (normalizedIsActive === false) {
         return res.status(400).json({ error: 'Cannot deactivate your own admin account' });
       }
       if (role !== undefined && role !== 'ADMIN') {
         return res.status(400).json({ error: 'Cannot demote your own admin account' });
       }
+    }
+
+    if (existingUser.role === 'ADMIN' && normalizedIsActive === false) {
+      return res.status(400).json({ error: 'Cannot deactivate an administrator account' });
     }
 
     // Spec II.1: "The system has only one administrator, who is pre-created."
@@ -389,7 +395,7 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
           ...(role !== undefined &&
             role === 'CUSTOMER' &&
             id !== req.user.id && { role: 'CUSTOMER' }),
-          ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+          ...(normalizedIsActive !== undefined && { isActive: normalizedIsActive }),
           ...(loyaltyPoints !== undefined &&
             Number.isFinite(Number(loyaltyPoints)) && {
               loyaltyPoints: Math.min(100000000, Math.max(0, parseInt(loyaltyPoints, 10) || 0)),

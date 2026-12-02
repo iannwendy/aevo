@@ -110,12 +110,32 @@ test('POL-02: discounts.routes.js rate-limits GET /validate/:code and prevents f
   try {
     await invalidateAuthUserCache('admin_pol');
 
-    // 1. Public /validate/:code emits rate-limit headers
+    // 1. Public /validate/:code emits rate-limit headers AND shares 1 quota across distinct codes (anti-brute-force)
     const valRes = await fetch(`${srv.url}/api/discounts/validate/AEV10?subtotal=1000000`);
     assert.equal(valRes.status, 200);
     assert.ok(
       valRes.headers.get('x-ratelimit-limit'),
       'Expected X-RateLimit-Limit header on public /api/discounts/validate/:code'
+    );
+    const rem1 = Number(valRes.headers.get('x-ratelimit-remaining'));
+
+    const probeA = await fetch(`${srv.url}/api/discounts/validate/AAAAA`);
+    assert.equal(probeA.status, 404);
+    const rem2 = Number(probeA.headers.get('x-ratelimit-remaining'));
+
+    const probeB = await fetch(`${srv.url}/api/discounts/validate/AAAAB`);
+    assert.equal(probeB.status, 404);
+    const rem3 = Number(probeB.headers.get('x-ratelimit-remaining'));
+
+    assert.equal(
+      rem2,
+      rem1 - 1,
+      `Distinct discount code AAAAA must share quota bucket with AEV10 (expected ${rem1 - 1}, got ${rem2})`
+    );
+    assert.equal(
+      rem3,
+      rem2 - 1,
+      `Distinct discount code AAAAB must share quota bucket with AAAAA (expected ${rem2 - 1}, got ${rem3})`
     );
 
     // 2. Oversized code rejected with 400
@@ -277,6 +297,21 @@ test('POL-03: categories/:id caches with X-Cache, users PUT /:id is atomic via $
     });
     assert.equal(uRes.status, 200);
     assert.equal(txCalled, true, 'Expected PUT /api/users/:id to wrap user+address writes in prisma.$transaction');
+
+    // 4. PUT /api/users/:id blocks falsy isActive values (e.g., 0, "") from deactivating admin self
+    const selfDeactivate = await fetch(`${srv.url}/api/users/admin_pol2`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ isActive: 0 }),
+    });
+    assert.equal(
+      selfDeactivate.status,
+      400,
+      'Falsy isActive (0) must not bypass admin self-deactivation guard'
+    );
   } finally {
     prisma.category.findFirst = origCatFindFirst;
     prisma.loyaltyTransaction.findMany = origLoyaltyFindMany;

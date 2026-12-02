@@ -161,11 +161,20 @@ test('SEC-OPT-03: rateLimit isolates mounted routers by baseUrl+path, sets heade
   const ordersLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Orders limit' });
   const reviewsLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Reviews limit' });
 
-  function invokeMiddleware(mw, { ip = '10.0.0.1', baseUrl = '', reqPath = '/', body = {} } = {}) {
+  function invokeMiddleware(
+    mw,
+    { ip = '10.0.0.1', baseUrl = '', reqPath = '/', routePath = null, body = {} } = {}
+  ) {
     return new Promise((resolve, reject) => {
       const headers = {};
       const listeners = {};
-      const req = { ip, baseUrl, path: reqPath, body };
+      const req = {
+        ip,
+        baseUrl,
+        path: reqPath,
+        ...(routePath ? { route: { path: routePath } } : {}),
+        body,
+      };
       const res = {
         statusCode: 200,
         set(k, v) {
@@ -262,6 +271,34 @@ test('SEC-OPT-03: rateLimit isolates mounted routers by baseUrl+path, sets heade
   assert.equal(repA.blocked, false);
   assert.equal(repB.blocked, false);
   assert.equal(repC.blocked, true, 'Expected 3rd request across replicas to be blocked via shared store');
+
+  // 3. Parameterized Express routes share 1 bucket via req.route.path (blocks brute-force bypass)
+  const paramLimiter = rateLimit({ windowMs: 60_000, max: 2, store: mockRedisStore });
+  const p1 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAA',
+    routePath: '/validate/:code',
+  });
+  const p2 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAB',
+    routePath: '/validate/:code',
+  });
+  const p3 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAC',
+    routePath: '/validate/:code',
+  });
+  assert.equal(p1.blocked, false);
+  assert.equal(p2.blocked, false);
+  assert.equal(
+    p3.blocked,
+    true,
+    'Parameterized route /validate/:code must enforce shared per-IP limit across distinct codes'
+  );
 });
 
 test('SEC-OPT-04: auth.js caches verified active user lookups and immediately revokes via invalidateAuthUserCache', async () => {
