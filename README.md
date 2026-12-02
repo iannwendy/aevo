@@ -491,6 +491,7 @@ node apps/api/test/security.e2e.js
    - Keep `apps/api` and `apps/web` **100% pure JavaScript** (`0` `.ts`/`.tsx` files).
    - Never hardcode credentials or API keys; update `.env.example` when introducing new variables and verify with `gitleaks protect --staged`.
    - Maintain single-admin boundaries (`admin@aevo.com`) and zero regressions across existing `data-testid` selectors.
+   - **STRICTLY DO NOT TOUCH GOOGLE OAUTH (`NGHIÊM CẤM THUẬN / @Thuannnnnnnnn TỰ Ý FIX/SỬA`):** Google OAuth on production (`https://aevo.io.vn`) is already enabled and managed directly in GCE `/opt/aevo/.env`. Do **not** modify Google OAuth credentials, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` passthrough in `docker-compose*.yml`, `apps/api/src/config/passport.js`, or OAuth callback/routes without explicit approval from the repo owner (`@iannwendy`).
 3. **Pre-PR Verification**:
    ```bash
    npm run test:unit:all   # All 14 offline unit suites (50 tests) must pass

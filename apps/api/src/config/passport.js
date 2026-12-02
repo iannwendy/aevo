@@ -12,6 +12,12 @@ const { JWT_SECRET } = require('../middleware/auth');
  * fresh clone (or a CI run) boots without OAuth env vars instead of crashing.
  * When a provider is unconfigured its route replies 503 with a clear message
  * rather than 500.
+ *
+ * IMPORTANT / NGHIÊM CẤM TỰ Ý SỬA:
+ * Google OAuth production is already configured and live on GCE (/opt/aevo/.env).
+ * Thuận (@Thuannnnnnnnn) and contributors are strictly forbidden from modifying
+ * Google OAuth configuration, callback URLs, passport strategy, or OAuth env
+ * passthrough in docker-compose*.yml without explicit approval from @iannwendy.
  */
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
