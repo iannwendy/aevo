@@ -15,6 +15,8 @@
 process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
 test.after(async () => {
+  const eventBusMod = require.cache[require.resolve('../src/utils/eventBus')]?.exports;
+  if (eventBusMod?.closeEventBus) await eventBusMod.closeEventBus();
   const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
   if (redisMod?.closeRedis) await redisMod.closeRedis();
 });
@@ -101,6 +103,21 @@ test('MS-OPT-01: Event Bus deduplicates (eventId, consumerService) at-most-once 
     if (prevEmb === undefined) delete process.env.EMBEDDED_CONSUMERS;
     else process.env.EMBEDDED_CONSUMERS = prevEmb;
   }
+
+  // Verify DISABLE_REDIS=true keeps busPubClient/busSubClient unopened and closeEventBus resets state
+  assert.equal(typeof eventBus.closeEventBus, 'function', 'Expected closeEventBus export in eventBus.js');
+  assert.equal(typeof eventBus.getEventBusStatus, 'function', 'Expected getEventBusStatus export in eventBus.js');
+  await eventBus.initEventBus();
+  await eventBus.publishDomainEvent('UNIT_ISOLATION_TEST', { ok: true });
+  const busStatus = eventBus.getEventBusStatus();
+  assert.equal(busStatus.initialized, true, 'initEventBus() must mark busInitialized=true even when DISABLE_REDIS=true');
+  assert.equal(
+    busStatus.hasClients,
+    false,
+    'DISABLE_REDIS=true must prevent initEventBus() from opening busPubClient/busSubClient sockets'
+  );
+  await eventBus.closeEventBus();
+  assert.equal(eventBus.getEventBusStatus().initialized, false, 'closeEventBus() must reset busInitialized state');
 
   const serverSrc = fs.readFileSync(path.join(API_DIR, 'src/server.js'), 'utf8');
   assert.ok(

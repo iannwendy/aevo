@@ -9,6 +9,7 @@ function createGracefulShutdownHandler({
   prisma = null,
   redisClient = null,
   closeRedis = null,
+  closeEventBus = null,
   name = 'aevo-api',
   exitFn = (code) => process.exit(code),
   forceTimeoutMs = 8000,
@@ -38,6 +39,10 @@ function createGracefulShutdownHandler({
 
       if (prisma && typeof prisma.$disconnect === 'function') {
         await prisma.$disconnect().catch(() => {});
+      }
+
+      if (typeof closeEventBus === 'function') {
+        await closeEventBus().catch(() => {});
       }
 
       if (typeof closeRedis === 'function') {

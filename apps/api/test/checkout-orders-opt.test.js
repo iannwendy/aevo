@@ -15,6 +15,8 @@
 process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
 test.after(async () => {
+  const eventBusMod = require.cache[require.resolve('../src/utils/eventBus')]?.exports;
+  if (eventBusMod?.closeEventBus) await eventBusMod.closeEventBus();
   const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
   if (redisMod?.closeRedis) await redisMod.closeRedis();
 });

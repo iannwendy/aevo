@@ -182,6 +182,10 @@ async function initEventBus() {
   if (busInitialized) return;
   busInitialized = true;
 
+  if (String(process.env.DISABLE_REDIS || '').toLowerCase() === 'true') {
+    return;
+  }
+
   try {
     busPubClient = createDedicatedClient();
     busSubClient = createDedicatedClient();
@@ -211,8 +215,57 @@ async function initEventBus() {
       }
     });
   } catch {
-    // Redis Pub/Sub unavailable; local async dispatch still works seamlessly
+    // Redis Pub/Sub unavailable; disconnect failed clients and fall back to local async dispatch
+    for (const client of [busPubClient, busSubClient]) {
+      try {
+        client?.disconnect?.();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+    busPubClient = null;
+    busSubClient = null;
   }
+}
+
+/**
+ * Cleanly close dedicated Event Bus Redis Pub/Sub clients and reset initialization state.
+ */
+async function closeEventBus() {
+  const clients = [busPubClient, busSubClient].filter(Boolean);
+  busPubClient = null;
+  busSubClient = null;
+  busInitialized = false;
+
+  await Promise.allSettled(
+    clients.map(async (client) => {
+      try {
+        if (client.status === 'ready' && typeof client.quit === 'function') {
+          await Promise.race([
+            client.quit().catch(() => {}),
+            new Promise((resolve) => {
+              const t = setTimeout(resolve, 1000);
+              if (typeof t.unref === 'function') t.unref();
+            }),
+          ]);
+        }
+        if (typeof client.disconnect === 'function') {
+          client.disconnect();
+        }
+      } catch {
+        // Ignore teardown errors
+      }
+    })
+  );
+}
+
+function getEventBusStatus() {
+  return {
+    initialized: busInitialized,
+    hasClients: Boolean(busPubClient || busSubClient),
+    pubConnected: Boolean(busPubClient && busPubClient.status === 'ready'),
+    subConnected: Boolean(busSubClient && busSubClient.status === 'ready'),
+  };
 }
 
 /**
@@ -338,6 +391,8 @@ module.exports = {
   ACK_CHANNEL,
   HISTORY_KEY,
   initEventBus,
+  closeEventBus,
+  getEventBusStatus,
   registerServiceConsumer,
   acquireEventClaim,
   dispatchToConsumers,

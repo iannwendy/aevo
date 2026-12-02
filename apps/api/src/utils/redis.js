@@ -265,6 +265,7 @@ async function publishSocketEvent(event, room, payload) {
  * them to local Socket.IO room subscribers on other instances.
  */
 async function initSocketRedisBridge(io) {
+  if (REDIS_DISABLED) return;
   try {
     subClient = createRedisClient('sub');
     await subClient.connect();
@@ -320,10 +321,23 @@ async function invalidateAnalyticsCache() {
 }
 
 /**
- * Cleanly close all Redis connections (main, pub, sub) for graceful shutdown and test teardown.
+ * Cleanly close all Redis connections (main, pub, sub, and loaded eventBus clients)
+ * for graceful shutdown and test teardown.
  */
 async function closeRedis() {
+  try {
+    const eventBusPath = require.resolve('./eventBus');
+    const eventBusMod = require.cache[eventBusPath]?.exports;
+    if (typeof eventBusMod?.closeEventBus === 'function') {
+      await eventBusMod.closeEventBus();
+    }
+  } catch {
+    // Ignore if eventBus was not loaded
+  }
+
   const clients = [redisClient, pubClient, subClient].filter(Boolean);
+  pubClient = null;
+  subClient = null;
   await Promise.allSettled(
     clients.map(async (client) => {
       try {

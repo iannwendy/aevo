@@ -22,7 +22,7 @@ const { createCompressionMiddleware } = require('./middleware/compression');
 const { passport } = require('./config/passport');
 const { isAllowedOrigin } = require('./config/origins');
 const { sanitizeRequest } = require('./utils/security');
-const { initEventBus } = require('./utils/eventBus');
+const { initEventBus, closeEventBus } = require('./utils/eventBus');
 const {
   registerAllDomainConsumers,
   shouldRegisterEmbeddedConsumers,
@@ -190,6 +190,7 @@ registerGracefulShutdown({
   prisma,
   redisClient,
   closeRedis,
+  closeEventBus,
   name: 'api-gateway',
 });
 

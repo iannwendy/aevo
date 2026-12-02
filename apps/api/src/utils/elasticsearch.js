@@ -899,10 +899,9 @@ function formatPrismaProductForIndex(p) {
 
 async function pushDocumentsToRemoteEs(formatted = []) {
   let synced = false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-
     if (remoteProtocol === 'elasticsearch-8') {
       const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
       if (ndjson) {
@@ -960,9 +959,10 @@ async function pushDocumentsToRemoteEs(formatted = []) {
         }
       }
     }
-    clearTimeout(timer);
   } catch {
     // Local index remains populated as fallback
+  } finally {
+    clearTimeout(timer);
   }
   esRemoteSynced = synced;
   return synced;
@@ -980,14 +980,13 @@ function triggerBackgroundRemoteSync() {
 }
 
 async function checkEsClusterHealth() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
     const res = await fetch(`${ELASTICSEARCH_URL}/_cluster/health`, {
       headers: getEsAuthHeaders(),
       signal: controller.signal,
     });
-    clearTimeout(timer);
     if (res.ok) {
       const data = await res.json();
       esClusterReachable = true;
@@ -1009,6 +1008,8 @@ async function checkEsClusterHealth() {
     }
   } catch {
     // Cluster container not reachable via HTTP, embedded index remains active
+  } finally {
+    clearTimeout(timer);
   }
   esClusterReachable = false;
   esRemoteSynced = false;
@@ -1127,9 +1128,9 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
       return localIndex.search(queryParams);
     }
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1200);
       const payload = isOfficialEs8 ? buildElastic8QueryDsl(queryParams) : queryParams;
 
       const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_search`, {
@@ -1141,7 +1142,6 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
-      clearTimeout(timer);
       if (res.status === 404 && isOfficialEs8 && localIndex.documents.size > 0) {
         esRemoteSynced = false;
         triggerBackgroundRemoteSync();
@@ -1174,6 +1174,8 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
     } catch {
       esClusterReachable = false;
       esRemoteSynced = false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
