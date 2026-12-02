@@ -162,7 +162,15 @@ function buildElastic8QueryDsl(params = {}) {
       .map((t) => t.trim().toLowerCase())
       .filter(Boolean);
     if (tags.length > 0) {
-      filter.push({ terms: { 'tags.slug': tags } });
+      filter.push({
+        bool: {
+          should: [
+            { terms: { 'tags.slug.keyword': tags } },
+            { terms: { 'tags.slug': tags } },
+          ],
+          minimum_should_match: 1,
+        },
+      });
     }
   }
 
@@ -826,6 +834,8 @@ class InvertedSearchIndex {
 
 const localIndex = new InvertedSearchIndex(ES_INDEX_NAME);
 let esClusterReachable = false;
+let esRemoteSynced = false;
+let inflightRemoteSync = null;
 let remoteProtocol =
   ELASTICSEARCH_PROTOCOL === 'official'
     ? 'elasticsearch-8'
@@ -887,6 +897,88 @@ function formatPrismaProductForIndex(p) {
   };
 }
 
+async function pushDocumentsToRemoteEs(formatted = []) {
+  let synced = false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+
+    if (remoteProtocol === 'elasticsearch-8') {
+      const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
+      if (ndjson) {
+        const res = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-ndjson',
+            ...getEsAuthHeaders(),
+          },
+          body: ndjson,
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          esClusterReachable = true;
+          synced = true;
+        }
+      } else {
+        synced = true;
+      }
+    } else {
+      const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_bulk_sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN,
+          ...getEsAuthHeaders(),
+        },
+        body: JSON.stringify({ documents: formatted }),
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        esClusterReachable = true;
+        remoteProtocol = detectProtocolFromResponse(res);
+        synced = true;
+      } else if (res.headers.get('x-elastic-product')) {
+        // Remote turned out to be Official ES 8 -> automatically switch protocol and send NDJSON _bulk
+        remoteProtocol = 'elasticsearch-8';
+        const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
+        if (ndjson) {
+          const bulkRes = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-ndjson',
+              ...getEsAuthHeaders(),
+            },
+            body: ndjson,
+            signal: controller.signal,
+          });
+          if (bulkRes.ok) {
+            esClusterReachable = true;
+            synced = true;
+          }
+        } else {
+          synced = true;
+        }
+      }
+    }
+    clearTimeout(timer);
+  } catch {
+    // Local index remains populated as fallback
+  }
+  esRemoteSynced = synced;
+  return synced;
+}
+
+function triggerBackgroundRemoteSync() {
+  if (inflightRemoteSync || localIndex.documents.size === 0) return inflightRemoteSync;
+  const cachedDocs = Array.from(localIndex.documents.values());
+  inflightRemoteSync = pushDocumentsToRemoteEs(cachedDocs)
+    .catch(() => false)
+    .finally(() => {
+      inflightRemoteSync = null;
+    });
+  return inflightRemoteSync;
+}
+
 async function checkEsClusterHealth() {
   try {
     const controller = new AbortController();
@@ -900,6 +992,9 @@ async function checkEsClusterHealth() {
       const data = await res.json();
       esClusterReachable = true;
       remoteProtocol = detectProtocolFromResponse(res, data);
+      if (!esRemoteSynced && localIndex.documents.size > 0) {
+        triggerBackgroundRemoteSync();
+      }
       return {
         connected: true,
         protocol: remoteProtocol,
@@ -916,6 +1011,7 @@ async function checkEsClusterHealth() {
     // Cluster container not reachable via HTTP, embedded index remains active
   }
   esClusterReachable = false;
+  esRemoteSynced = false;
   return {
     connected: true,
     mode: 'embedded-inverted-index',
@@ -957,60 +1053,7 @@ async function syncAllProductsToElasticsearch() {
   await invalidateSearchCache().catch(() => {});
 
   // Push to remote Elasticsearch cluster (Official ES 8 NDJSON _bulk or AEVO node _bulk_sync)
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-
-    if (remoteProtocol === 'elasticsearch-8') {
-      const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
-      if (ndjson) {
-        const res = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-ndjson',
-            ...getEsAuthHeaders(),
-          },
-          body: ndjson,
-          signal: controller.signal,
-        });
-        if (res.ok) esClusterReachable = true;
-      }
-    } else {
-      const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_bulk_sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN,
-          ...getEsAuthHeaders(),
-        },
-        body: JSON.stringify({ documents: formatted }),
-        signal: controller.signal,
-      });
-      if (res.ok) {
-        esClusterReachable = true;
-        remoteProtocol = detectProtocolFromResponse(res);
-      } else if (res.headers.get('x-elastic-product')) {
-        // Remote turned out to be Official ES 8 -> automatically switch protocol and send NDJSON _bulk
-        remoteProtocol = 'elasticsearch-8';
-        const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
-        if (ndjson) {
-          const bulkRes = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-ndjson',
-              ...getEsAuthHeaders(),
-            },
-            body: ndjson,
-            signal: controller.signal,
-          });
-          if (bulkRes.ok) esClusterReachable = true;
-        }
-      }
-    }
-    clearTimeout(timer);
-  } catch {
-    // Local index is already populated
-  }
+  await pushDocumentsToRemoteEs(formatted);
 
   return {
     indexed: formatted.length,
@@ -1076,10 +1119,17 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
   await ensureIndexWarm();
 
   if (esClusterReachable) {
+    const isOfficialEs8 = remoteProtocol === 'elasticsearch-8';
+    // Guard against cold-boot blackout: if remote ES 8 became reachable after startup sync failed,
+    // trigger a deduplicated background resync and serve accurate results from localIndex until synced.
+    if (isOfficialEs8 && !esRemoteSynced && localIndex.documents.size > 0) {
+      triggerBackgroundRemoteSync();
+      return localIndex.search(queryParams);
+    }
+
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1200);
-      const isOfficialEs8 = remoteProtocol === 'elasticsearch-8';
       const payload = isOfficialEs8 ? buildElastic8QueryDsl(queryParams) : queryParams;
 
       const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_search`, {
@@ -1092,10 +1142,30 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
         signal: controller.signal,
       });
       clearTimeout(timer);
+      if (res.status === 404 && isOfficialEs8 && localIndex.documents.size > 0) {
+        esRemoteSynced = false;
+        triggerBackgroundRemoteSync();
+        return localIndex.search(queryParams);
+      }
       if (res.ok) {
         const data = await res.json();
         if (isOfficialEs8 && data?.hits) {
-          return mapElastic8SearchResponse(data, queryParams);
+          const mapped = mapElastic8SearchResponse(data, queryParams);
+          const isUnfilteredBrowse =
+            !queryParams.q &&
+            !queryParams.search &&
+            !queryParams.category &&
+            !queryParams.brand &&
+            !queryParams.tag &&
+            queryParams.minPrice === undefined &&
+            queryParams.maxPrice === undefined &&
+            queryParams.minRating === undefined;
+          if (mapped.totalHits === 0 && isUnfilteredBrowse && localIndex.documents.size > 0) {
+            esRemoteSynced = false;
+            triggerBackgroundRemoteSync();
+            return localIndex.search(queryParams);
+          }
+          return mapped;
         }
         if (data && Array.isArray(data.products) && data.products.length > 0) {
           return data;
@@ -1103,6 +1173,7 @@ async function searchProductsWithElasticsearch(queryParams = {}) {
       }
     } catch {
       esClusterReachable = false;
+      esRemoteSynced = false;
     }
   }
 
