@@ -6,7 +6,7 @@ import { ArrowRight, Sparkles, Award, Layers } from 'lucide-react';
 import ProductCard from '../product/ProductCard';
 import ProductSkeleton from '../product/ProductSkeleton';
 import Pagination from '../product/Pagination';
-import { productsApi, categoriesApi } from '../../lib/api';
+import { productsApi } from '../../lib/api';
 import { handleImageError } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
 import { useScrollReveal } from '../../lib/use-scroll-reveal';
@@ -108,12 +108,14 @@ export default function HomeClient({ initialData }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      initialData?.newArrivals?.length > 0 &&
+  const hasInitialData = Boolean(
+    initialData?.newArrivals?.length > 0 &&
       initialData?.bestSellers?.length > 0 &&
       initialData?.categories?.length > 0
-    ) {
+  );
+
+  useEffect(() => {
+    if (hasInitialData) {
       return;
     }
 
@@ -122,30 +124,24 @@ export default function HomeClient({ initialData }) {
     async function loadHomepageData() {
       try {
         setLoadingMain(true);
-        const [newRes, bestRes, catRes, ...catProdResponses] = await Promise.all([
-          productsApi.getNewArrivals({ limit: 24 }),
-          productsApi.getBestSellers({ limit: 24 }),
-          categoriesApi.getAll(),
-          ...FEATURED_CATEGORY_SLUGS.map((c) =>
-            productsApi.getAll({ category: c.slug, page: 1, limit: HOME_SECTION_LIMIT })
-          ),
-        ]);
+        const res = await productsApi.getHomeFeed();
+        const feed = res?.data;
 
         if (!active) return;
 
-        if (Array.isArray(newRes.data)) {
-          setNewArrivalsAll(newRes.data);
+        if (Array.isArray(feed?.newArrivals)) {
+          setNewArrivalsAll(feed.newArrivals);
         }
-        if (Array.isArray(bestRes.data)) {
-          setBestSellersAll(bestRes.data);
+        if (Array.isArray(feed?.bestSellers)) {
+          setBestSellersAll(feed.bestSellers);
         }
-        if (Array.isArray(catRes.data)) {
-          setCategories(catRes.data);
+        if (Array.isArray(feed?.categories)) {
+          setCategories(feed.categories);
         }
 
         const nextSections = {};
-        FEATURED_CATEGORY_SLUGS.forEach((c, idx) => {
-          const data = catProdResponses[idx]?.data;
+        FEATURED_CATEGORY_SLUGS.forEach((c) => {
+          const data = feed?.categoryProducts?.[c.slug];
           nextSections[c.slug] = {
             products: data?.products || [],
             pagination: data?.pagination || {
@@ -172,7 +168,7 @@ export default function HomeClient({ initialData }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasInitialData]);
 
   const handleCategorySectionPageChange = useCallback(async (slug, targetPage) => {
     setCategorySections((prev) => ({

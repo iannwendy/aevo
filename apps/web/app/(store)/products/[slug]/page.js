@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import SiteHeader from '../../../../components/SiteHeader';
 import SiteFooter from '../../../../components/SiteFooter';
 import ProductDetailClient from '../../../../components/product/ProductDetailClient';
+import { ssrFetchWithStatus } from '../../../../lib/ssr-fetch';
 import {
   LOCALE_COOKIE_NAME,
   normalizeLocale,
@@ -12,20 +13,12 @@ import {
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || process.env.CLIENT_URL || 'http://localhost:3000';
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 const fetchProductBySlugSafe = cache(async (slug) => {
-  try {
-    const res = await fetch(`${API_URL}/api/products/slug/${encodeURIComponent(slug)}`, {
-      cache: 'no-store',
-    });
-    if (res.status === 404) return { product: null, notFound: true };
-    if (!res.ok) return { product: null, notFound: false };
-    return { product: await res.json(), notFound: false };
-  } catch {
-    return { product: null, notFound: false };
-  }
+  const { data, notFound } = await ssrFetchWithStatus(
+    `/api/products/slug/${encodeURIComponent(slug)}`
+  );
+  return { product: data, notFound };
 });
 
 function extractProductTagNames(product) {

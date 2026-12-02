@@ -1,6 +1,12 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const prisma = require('../utils/prisma');
+const {
+  getCacheValue,
+  setCacheValue,
+  invalidateCacheKeys,
+  deleteSessionState,
+} = require('../utils/redis');
 
 /**
  * Two separate signing keys on purpose.
@@ -21,17 +27,35 @@ if (!JWT_SECRET) {
 }
 
 const SESSION_TTL = '7d';
+const AUTH_USER_CACHE_TTL_SEC = 60;
 
-function readToken(req) {
-  return req.cookies?.token || req.headers.authorization?.split(' ')[1];
+function authUserCacheKey(userId) {
+  return `auth_user:${userId}`;
 }
 
 /**
- * Resolve the token owner against the database.
+ * Immediately evict cached authentication state for a user across Redis and
+ * local fallback memory so bans, deactivations, or role updates take effect on
+ * the very next request.
+ */
+async function invalidateAuthUserCache(userId) {
+  if (!userId) return;
+  await Promise.all([
+    invalidateCacheKeys([authUserCacheKey(userId)]),
+    deleteSessionState(`auth:${userId}`),
+  ]);
+}
+
+function readToken(req) {
+  return req.cookies?.token || req.headers?.authorization?.split(' ')[1];
+}
+
+/**
+ * Resolve the token owner against short-TTL Redis/memory cache backed by PostgreSQL.
  *
- * The JWT is only a claim; role and isActive are re-read so that a banned
- * user, or a user who was demoted, loses access immediately instead of
- * keeping admin powers until the token expires.
+ * Active user snapshots are cached briefly (60s) to avoid hitting PostgreSQL on
+ * every parallel asset/API call, while `invalidateAuthUserCache` evicts the
+ * entry immediately whenever an account is banned, deactivated, or modified.
  */
 async function resolveUser(req) {
   const token = readToken(req);
@@ -40,7 +64,7 @@ async function resolveUser(req) {
   let decoded;
   try {
     decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-  } catch (error) {
+  } catch {
     return null;
   }
 
@@ -49,21 +73,29 @@ async function resolveUser(req) {
     return null;
   }
 
+  const cacheKey = authUserCacheKey(decoded.id);
+  const cachedUser = await getCacheValue(cacheKey);
+  if (cachedUser && cachedUser.id === decoded.id) {
+    if (!cachedUser.isActive) return null;
+    req.user = cachedUser;
+    return cachedUser;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: decoded.id },
     select: { id: true, email: true, fullName: true, role: true, isActive: true },
   });
 
-  if (!user || !user.isActive) return null;
+  if (!user || !user.isActive) {
+    invalidateAuthUserCache(decoded.id).catch(() => {});
+    return null;
+  }
 
+  await setCacheValue(cacheKey, user, AUTH_USER_CACHE_TTL_SEC);
   req.user = user;
   return user;
 }
 
-// Both are async, so a failing database lookup would otherwise surface as an
-// unhandled rejection (Express 4 ignores rejected async middleware). Forward
-// the error to the error handler instead: the request answers 500 and the
-// process keeps running.
 const authMiddleware = async (req, res, next) => {
   try {
     const user = await resolveUser(req);
@@ -115,6 +147,7 @@ module.exports = {
   adminOnly,
   signSessionToken,
   signResetToken,
+  invalidateAuthUserCache,
   JWT_SECRET,
   RESET_TOKEN_SECRET,
   SESSION_TTL,

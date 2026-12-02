@@ -3,7 +3,11 @@ const router = express.Router();
 const prisma = require('../../utils/prisma');
 const { authMiddleware, adminOnly } = require('../../middleware/auth');
 const { isSafeImageUrl } = require('../../utils/security');
-const { getCacheValue, setCacheValue, invalidateCacheKeys } = require('../../utils/redis');
+const {
+  getCacheValue,
+  setCacheValue,
+  invalidateStorefrontCache,
+} = require('../../utils/redis');
 
 // Get all active categories
 router.get('/', async (req, res) => {
@@ -42,6 +46,12 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const cacheKey = `categories:detail:${String(id).trim().toLowerCase()}`;
+    const cached = await getCacheValue(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(cached);
+    }
 
     const category = await prisma.category.findFirst({
       where: {
@@ -70,7 +80,7 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Category not found' });
     }
 
-    res.json({
+    const payload = {
       ...category,
       products: category.products.map((p) => {
         const primary = p.images?.find((img) => img.isPrimary) || p.images?.[0] || null;
@@ -84,7 +94,11 @@ router.get('/:id', async (req, res) => {
           image: primary?.url || null,
         };
       }),
-    });
+    };
+
+    await setCacheValue(cacheKey, payload, 30);
+    res.setHeader('X-Cache', 'MISS');
+    res.json(payload);
   } catch (error) {
     console.error('Get category error:', error);
     res.status(500).json({ error: 'Failed to fetch category' });
@@ -125,7 +139,7 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
       },
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.status(201).json(category);
   } catch (error) {
     if (error.code === 'P2002') {
@@ -179,7 +193,7 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       data,
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.json(category);
   } catch (error) {
     if (error.code === 'P2025') {
@@ -199,7 +213,7 @@ router.delete('/:id', authMiddleware, adminOnly, async (req, res) => {
       data: { isActive: false },
     });
 
-    await invalidateCacheKeys(['categories:all', 'products:filters']);
+    await invalidateStorefrontCache();
     res.json({ message: 'Category deleted' });
   } catch (error) {
     if (error.code === 'P2025') {

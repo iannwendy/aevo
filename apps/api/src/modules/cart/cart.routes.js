@@ -18,7 +18,7 @@ const CART_INCLUDE = {
           product: {
             include: {
               category: true,
-              images: { orderBy: { position: 'asc' } },
+              images: { orderBy: [{ isPrimary: 'desc' }, { position: 'asc' }], take: 1 },
             },
           },
         },
@@ -119,13 +119,16 @@ async function resolveOrCreateCart(req, res) {
           where: { id: { in: variantIds } },
         });
         const variantMap = new Map(variants.map((v) => [v.id, v]));
+        const userItemsByVariant = new Map(
+          (userCart.items || []).map((i) => [i.variantId, i])
+        );
         const txOps = [];
 
         for (const gItem of guestCart.items) {
           const variant = variantMap.get(gItem.variantId);
           if (!variant || variant.inventory <= 0) continue;
 
-          const existing = userCart.items.find((i) => i.variantId === gItem.variantId);
+          const existing = userItemsByVariant.get(gItem.variantId);
           if (existing) {
             const mergedQty = Math.min(variant.inventory, existing.quantity + gItem.quantity);
             txOps.push(
@@ -223,10 +226,10 @@ router.post('/items', optionalAuth, async (req, res) => {
       return res.status(400).json({ error: 'Quantity must be a positive integer' });
     }
 
-    // Check variant exists and has inventory before modifying cart
+    // Check variant exists and has inventory before modifying cart (slim select avoids full Product JOIN)
     const variant = await prisma.productVariant.findUnique({
       where: { id: variantId },
-      include: { product: true },
+      select: { id: true, isActive: true, inventory: true },
     });
 
     if (!variant || !variant.isActive) {
@@ -239,10 +242,9 @@ router.post('/items', optionalAuth, async (req, res) => {
 
     const cart = await resolveOrCreateCart(req, res);
 
-    // Check if item already in cart
-    const existingItem = await prisma.cartItem.findFirst({
-      where: { cartId: cart.id, variantId },
-    });
+    // Reuse already-hydrated cart.items instead of a redundant cartItem.findFirst round-trip
+    const existingItem =
+      (cart.items || []).find((item) => item.variantId === variantId) || null;
 
     if (existingItem) {
       const newQuantity = existingItem.quantity + parsedQty;
@@ -377,18 +379,15 @@ router.delete('/items/:itemId', optionalAuth, async (req, res) => {
 router.delete('/', optionalAuth, async (req, res) => {
   try {
     const cart = await resolveOrCreateCart(req, res);
-    await prisma.cartItem.deleteMany({
-      where: { cartId: cart.id },
-    });
-
-    const clearedCart = await prisma.cart.findUnique({
-      where: { id: cart.id },
-      include: CART_INCLUDE,
-    });
+    if ((cart.items || []).length > 0) {
+      await prisma.cartItem.deleteMany({
+        where: { cartId: cart.id },
+      });
+    }
 
     res.json({
       message: 'Cart cleared',
-      ...formatCartResponse(clearedCart),
+      ...formatCartResponse({ ...cart, items: [] }),
     });
   } catch (error) {
     console.error('Clear cart error:', error);

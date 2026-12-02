@@ -1,15 +1,42 @@
+const { redisClient, isRedisReady } = require('../utils/redis');
+
 /**
- * In-memory sliding-window rate limiter.
+ * Distributed Redis-backed rate limiter with automatic bounded in-memory
+ * sliding-window fallback.
  *
- * Protects the auth endpoints from brute-force attempts (a missing control
- * flagged in the security review). It is intentionally dependency-free and
- * per-process: enough for a single-instance deployment, and it swaps for
- * Redis when the app scales horizontally.
+ * - Isolates mounted Express sub-routers via `req.baseUrl + req.path` so
+ *   separate routers mounted at `'/'` (e.g. `/api/orders` and `/api/reviews`)
+ *   never share rate-limit buckets.
+ * - Uses an atomic Lua script (`INCR` + `PEXPIRE` + `PTTL`) on Redis when
+ *   connected so horizontally scaled replicas enforce a single shared quota.
+ * - Falls back seamlessly to an in-memory sliding-window Map when Redis is
+ *   unavailable.
  */
 const buckets = new Map();
 const MAX_BUCKETS = 5000;
 
-// Drop expired buckets periodically so the map cannot grow without bound.
+const REDIS_INCR_SCRIPT = `
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+local ttl = redis.call("PTTL", KEYS[1])
+if ttl < 0 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return { current, ttl }
+`;
+
+const REDIS_DECR_SCRIPT = `
+local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+if current > 0 then
+  return redis.call("DECR", KEYS[1])
+end
+return 0
+`;
+
+// Drop expired in-memory buckets periodically so the map cannot grow without bound.
 setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of buckets) {
@@ -19,15 +46,30 @@ setInterval(() => {
   }
 }, 60_000).unref?.();
 
+const defaultRedisStore = {
+  isReady: () => isRedisReady(),
+  async increment(key, windowMs) {
+    const redisKey = `aevo:rl:${key}`;
+    const res = await redisClient.eval(REDIS_INCR_SCRIPT, 1, redisKey, String(windowMs));
+    return {
+      count: Number(res?.[0]) || 1,
+      ttlMs: Math.max(1, Number(res?.[1]) || windowMs),
+    };
+  },
+  async decrement(key) {
+    const redisKey = `aevo:rl:${key}`;
+    await redisClient.eval(REDIS_DECR_SCRIPT, 1, redisKey);
+  },
+};
+
 /**
  * @param {object} options
- * @param {number} options.windowMs - sliding window length
- * @param {number} options.max - max requests per window per key
- * @param {string} options.message - body returned when the limit is hit
- * @param {(req: import('express').Request) => string} [options.keyGenerator]
- *   extra identity appended to the key. By default the key is only IP+path,
- *   so counting per account as well requires passing e.g.
- *   `(req) => String(req.body?.email || '').toLowerCase()`.
+ * @param {number} [options.windowMs] - window length in milliseconds
+ * @param {number} [options.max] - max requests per window per key
+ * @param {string} [options.message] - error message returned when limit is exceeded
+ * @param {(req: import('express').Request) => string} [options.keyGenerator] - extra key discriminator
+ * @param {boolean} [options.skipSuccessfulRequests] - refund quota when statusCode < 400
+ * @param {object} [options.store] - optional custom distributed store (defaults to Redis)
  */
 function rateLimit({
   windowMs = 15 * 60 * 1000,
@@ -35,12 +77,43 @@ function rateLimit({
   message = 'Too many requests, please try again later',
   keyGenerator,
   skipSuccessfulRequests = false,
+  store = defaultRedisStore,
 } = {}) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
+    const routePath = `${req.baseUrl || ''}${req.path || ''}`.replace(/\/+/g, '/') || '/';
     const suffix = keyGenerator ? `:${keyGenerator(req)}` : '';
-    const key = `${req.ip}:${req.path}${suffix}`;
-    const now = Date.now();
+    const key = `${req.ip || 'unknown'}:${routePath}${suffix}`;
 
+    // 1. Attempt distributed Redis store when ready
+    if (store && typeof store.isReady === 'function' && store.isReady()) {
+      try {
+        const { count, ttlMs } = await store.increment(key, windowMs);
+        const remaining = Math.max(0, max - count);
+        res.set('X-RateLimit-Limit', String(max));
+        res.set('X-RateLimit-Remaining', String(remaining));
+
+        if (count > max) {
+          const retryAfter = Math.max(1, Math.ceil(ttlMs / 1000));
+          res.set('Retry-After', String(retryAfter));
+          return res.status(429).json({ error: message, retryAfter });
+        }
+
+        if (skipSuccessfulRequests && typeof store.decrement === 'function') {
+          res.on('finish', () => {
+            if (res.statusCode < 400) {
+              Promise.resolve(store.decrement(key)).catch(() => {});
+            }
+          });
+        }
+
+        return next();
+      } catch {
+        // Fall through seamlessly to local in-memory sliding window
+      }
+    }
+
+    // 2. Local in-memory sliding-window fallback
+    const now = Date.now();
     let entry = buckets.get(key);
     if (!entry) {
       if (buckets.size >= MAX_BUCKETS) {
@@ -54,12 +127,16 @@ function rateLimit({
     entry.hits = entry.hits.filter((t) => now - t < windowMs);
 
     if (entry.hits.length >= max) {
-      const retryAfter = Math.ceil((entry.windowMs - (now - entry.hits[0])) / 1000);
+      const retryAfter = Math.max(1, Math.ceil((entry.windowMs - (now - entry.hits[0])) / 1000));
+      res.set('X-RateLimit-Limit', String(max));
+      res.set('X-RateLimit-Remaining', '0');
       res.set('Retry-After', String(retryAfter));
       return res.status(429).json({ error: message, retryAfter });
     }
 
     entry.hits.push(now);
+    res.set('X-RateLimit-Limit', String(max));
+    res.set('X-RateLimit-Remaining', String(Math.max(0, max - entry.hits.length)));
 
     if (skipSuccessfulRequests) {
       res.on('finish', () => {
@@ -70,7 +147,7 @@ function rateLimit({
       });
     }
 
-    next();
+    return next();
   };
 }
 

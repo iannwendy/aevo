@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   MapPin,
   ChevronDown,
@@ -11,21 +11,67 @@ import {
   Navigation,
 } from 'lucide-react';
 import {
-  MAJOR_CITIES,
+  MAJOR_CITIES_LITE,
   normalizeSearchText,
-  findMatchingProvince,
-  findMatchingWard,
-  formatVnAddress,
-  searchProvinces,
-  searchWards,
-} from '../../lib/vn-admin-index';
+  findMatchingProvinceLite,
+  searchProvincesLite,
+  isValidTwoTierWardLabel,
+  formatVnAddress as formatVnAddressLite,
+} from '../../lib/vn-provinces-lite';
 import { useI18n } from '../../lib/i18n';
 
-export { findMatchingProvince, findMatchingWard, formatVnAddress };
+let cachedAdminIndex = null;
+let adminIndexPromise = null;
+
+/**
+ * Asynchronously loads and caches the pre-indexed 3,321-ward module (`lib/vn-admin-index`)
+ * in a separate lazy JS chunk so `vn-admin-units.json` (813.8 KB) never blocks initial page load.
+ */
+export function preloadVnAdminIndex() {
+  if (cachedAdminIndex) {
+    return Promise.resolve(cachedAdminIndex);
+  }
+  if (!adminIndexPromise) {
+    adminIndexPromise = import('../../lib/vn-admin-index')
+      .then((mod) => {
+        cachedAdminIndex = mod.default || mod;
+        return cachedAdminIndex;
+      })
+      .catch((err) => {
+        adminIndexPromise = null;
+        throw err;
+      });
+  }
+  return adminIndexPromise;
+}
+
+export function findMatchingProvince(cityValue) {
+  if (cachedAdminIndex) {
+    return cachedAdminIndex.findMatchingProvince(cityValue);
+  }
+  return findMatchingProvinceLite(cityValue);
+}
+
+export function findMatchingWard(province, wardValue) {
+  if (cachedAdminIndex) {
+    return cachedAdminIndex.findMatchingWard(province, wardValue);
+  }
+  if (!province || !isValidTwoTierWardLabel(wardValue)) {
+    return null;
+  }
+  return { code: '', name: String(wardValue).trim() };
+}
+
+export function formatVnAddress(addr, separator = ', ') {
+  if (cachedAdminIndex) {
+    return cachedAdminIndex.formatVnAddress(addr, separator);
+  }
+  return formatVnAddressLite(addr, separator);
+}
 
 /**
  * Reusable Vietnam New Administrative Units (2-Tier: 34 Provinces/Cities & 3,321 Wards/Communes/Special Zones)
- * Popover Selector Component with built-in Search Input + Search Button.
+ * Popover Selector Component with built-in Search Input, WCAG Keyboard Navigation & Lazy Index Chunking.
  */
 export default function VnAddressSelector({
   city = '',
@@ -40,6 +86,10 @@ export default function VnAddressSelector({
   const containerRef = useRef(null);
   const provinceSearchInputRef = useRef(null);
   const wardSearchInputRef = useRef(null);
+  const provinceListRef = useRef(null);
+  const wardListRef = useRef(null);
+
+  const [adminIndex, setAdminIndex] = useState(() => cachedAdminIndex);
 
   // 'province' | 'ward' | null
   const [openDropdown, setOpenDropdown] = useState(null);
@@ -52,16 +102,52 @@ export default function VnAddressSelector({
   const [committedWardQuery, setCommittedWardQuery] = useState('');
   const [wardUnitFilter, setWardUnitFilter] = useState('ALL'); // 'ALL' | 'Phường' | 'Xã' | 'Đặc khu'
 
-  const selectedProvince = useMemo(() => findMatchingProvince(city), [city]);
-  const selectedWard = useMemo(
-    () => findMatchingWard(selectedProvince, ward),
-    [selectedProvince, ward]
+  // Preload the 3,321-ward index chunk asynchronously after mount without blocking First Load JS
+  useEffect(() => {
+    if (adminIndex) return;
+    let active = true;
+    preloadVnAdminIndex()
+      .then((mod) => {
+        if (active) setAdminIndex(mod);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [adminIndex]);
+
+  const selectedProvince = useMemo(
+    () =>
+      adminIndex
+        ? adminIndex.findMatchingProvince(city)
+        : findMatchingProvinceLite(city),
+    [adminIndex, city]
   );
 
-  // Automatically sanitize legacy/invalid city or ward values when mounted or loaded
+  const selectedWard = useMemo(() => {
+    if (adminIndex) {
+      return adminIndex.findMatchingWard(selectedProvince, ward);
+    }
+    if (selectedProvince && isValidTwoTierWardLabel(ward)) {
+      return { code: 'pending', name: String(ward).trim() };
+    }
+    return null;
+  }, [adminIndex, selectedProvince, ward]);
+
+  // Automatically sanitize legacy/invalid city or ward values once the full ward index is loaded
   useEffect(() => {
     if (!onChange) return;
     const normalizedCity = selectedProvince ? selectedProvince.name : city;
+    if (!adminIndex) {
+      if (selectedProvince && city !== normalizedCity) {
+        onChange({
+          city: normalizedCity || 'Thành phố Hồ Chí Minh',
+          ward: isValidTwoTierWardLabel(ward) ? String(ward).trim() : '',
+          district: '',
+        });
+      }
+      return;
+    }
     const normalizedWard = selectedWard ? selectedWard.name : '';
     if (
       (selectedProvince && city !== normalizedCity) ||
@@ -74,7 +160,7 @@ export default function VnAddressSelector({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [city, ward, selectedProvince, selectedWard]);
+  }, [adminIndex, city, ward, selectedProvince, selectedWard]);
 
   // Elevate ancestor stacking contexts while dropdown is open so sibling cards with animations/transforms never overlap.
   // Phase 1 (DOM Reads) and Phase 2 (DOM Writes) are strictly separated to eliminate forced synchronous layout thrashing.
@@ -155,39 +241,64 @@ export default function VnAddressSelector({
     }
   }, [openDropdown]);
 
+  const handleListKeyNavigation = useCallback((e, listRef, searchInputRef) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const listEl = listRef.current;
+    if (!listEl) return;
+    const options = Array.from(listEl.querySelectorAll('button[role="option"]'));
+    if (options.length === 0) return;
+
+    e.preventDefault();
+    const activeIdx = options.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') {
+      const nextIdx = activeIdx < 0 ? 0 : Math.min(options.length - 1, activeIdx + 1);
+      options[nextIdx]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      if (activeIdx <= 0) {
+        searchInputRef.current?.focus();
+      } else {
+        options[activeIdx - 1]?.focus();
+      }
+    }
+  }, []);
+
   // Filtered provinces (O(1)/sub-0.1ms pre-indexed search)
   const activeProvinceSearch = normalizeSearchText(
     provinceQuery || committedProvinceQuery
   );
 
   const filteredProvinces = useMemo(
-    () => searchProvinces(activeProvinceSearch),
-    [activeProvinceSearch]
+    () =>
+      adminIndex
+        ? adminIndex.searchProvinces(activeProvinceSearch)
+        : searchProvincesLite(activeProvinceSearch),
+    [adminIndex, activeProvinceSearch]
   );
 
   const activeWardSearch = normalizeSearchText(wardQuery || committedWardQuery);
 
-  const filteredWards = useMemo(
-    () =>
-      searchWards({
-        province: selectedProvince,
-        query: activeWardSearch,
-        unitFilter: wardUnitFilter,
-        limit: 120,
-      }),
-    [selectedProvince, wardUnitFilter, activeWardSearch]
-  );
+  const filteredWards = useMemo(() => {
+    if (!adminIndex) return [];
+    return adminIndex.searchWards({
+      province: selectedProvince,
+      query: activeWardSearch,
+      unitFilter: wardUnitFilter,
+      limit: 120,
+    });
+  }, [adminIndex, selectedProvince, wardUnitFilter, activeWardSearch]);
 
   const unitCounts = useMemo(
     () =>
       selectedProvince?._unitCounts || {
-        all: selectedProvince?.wards?.length || 0,
+        all: selectedProvince?.wards?.length || selectedProvince?.wardCount || 0,
         phuong: 0,
         xa: 0,
         dacKhu: 0,
       },
     [selectedProvince]
   );
+
+  const majorCities = adminIndex ? adminIndex.MAJOR_CITIES : MAJOR_CITIES_LITE;
 
   const handleSelectProvince = (province) => {
     const isSameProvince = selectedProvince?.code === province.code;
@@ -233,6 +344,8 @@ export default function VnAddressSelector({
   // Only show validated administrative unit names so invalid legacy text never appears
   const displayProvinceName = selectedProvince ? selectedProvince.name : '';
   const displayWardName = selectedWard ? selectedWard.name : '';
+  const displayWardTotalCount =
+    selectedProvince?.wards?.length ?? selectedProvince?.wardCount ?? 0;
 
   return (
     <div
@@ -247,7 +360,7 @@ export default function VnAddressSelector({
         </span>
         {selectedProvince && (
           <span className="text-[11px] font-mono text-secondary shrink-0">
-            {t('vnAddress.wardsCount', { count: selectedProvince.wards?.length || 0 })}
+            {t('vnAddress.wardsCount', { count: displayWardTotalCount })}
           </span>
         )}
       </div>
@@ -298,9 +411,10 @@ export default function VnAddressSelector({
           <button
             type="button"
             disabled={disabled}
-            onClick={() =>
-              setOpenDropdown((prev) => (prev === 'province' ? null : 'province'))
-            }
+            onClick={() => {
+              if (!adminIndex) preloadVnAdminIndex().then(setAdminIndex).catch(() => {});
+              setOpenDropdown((prev) => (prev === 'province' ? null : 'province'));
+            }}
             data-testid={`${cityTestId}-trigger`}
             aria-expanded={openDropdown === 'province'}
             aria-haspopup="listbox"
@@ -336,6 +450,10 @@ export default function VnAddressSelector({
             <div
               data-testid={`${cityTestId}-dropdown`}
               role="listbox"
+              aria-label={t('vnAddress.provinceLabel')}
+              onKeyDown={(e) =>
+                handleListKeyNavigation(e, provinceListRef, provinceSearchInputRef)
+              }
               className="
                 absolute left-0 right-0 z-[100] mt-2
                 w-full
@@ -354,6 +472,7 @@ export default function VnAddressSelector({
                     <input
                       ref={provinceSearchInputRef}
                       type="text"
+                      aria-label={t('vnAddress.searchProvincePlaceholder')}
                       value={provinceQuery}
                       onChange={(e) => {
                         setProvinceQuery(e.target.value);
@@ -401,29 +520,32 @@ export default function VnAddressSelector({
                 {/* Quick select chips for the 6 centrally-run cities when not searching */}
                 {!activeProvinceSearch && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {MAJOR_CITIES.map((p) => {
-                        const active = selectedProvince?.code === p.code;
-                        return (
-                          <button
-                            key={p.code}
-                            type="button"
-                            onClick={() => handleSelectProvince(p)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                              active
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'bg-surface border-border text-ink hover:border-ink/40'
-                            }`}
-                          >
-                            {p.shortName}
-                          </button>
-                        );
-                      })}
+                    {majorCities.map((p) => {
+                      const active = selectedProvince?.code === p.code;
+                      return (
+                        <button
+                          key={p.code}
+                          type="button"
+                          onClick={() => handleSelectProvince(p)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                            active
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-surface border-border text-ink hover:border-ink/40'
+                          }`}
+                        >
+                          {p.shortName}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
 
               {/* Scrollable List of 34 Provinces */}
-              <div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface">
+              <div
+                ref={provinceListRef}
+                className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface"
+              >
                 {filteredProvinces.length === 0 ? (
                   <div className="p-6 text-center text-small text-secondary">
                     {t('vnAddress.noResults')}
@@ -431,6 +553,7 @@ export default function VnAddressSelector({
                 ) : (
                   filteredProvinces.map((p) => {
                     const isSelected = selectedProvince?.code === p.code;
+                    const count = p.wards?.length ?? p.wardCount ?? 0;
                     return (
                       <button
                         key={p.code}
@@ -439,7 +562,7 @@ export default function VnAddressSelector({
                         aria-selected={isSelected}
                         onClick={() => handleSelectProvince(p)}
                         data-testid={`province-option-${p.code}`}
-                        className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                        className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors focus-ring ${
                           isSelected
                             ? 'bg-primary/10 text-ink font-medium'
                             : 'hover:bg-canvas text-ink'
@@ -448,7 +571,7 @@ export default function VnAddressSelector({
                         <div className="min-w-0">
                           <div className="text-small truncate">{p.name}</div>
                           <div className="text-[11px] font-mono text-secondary">
-                            {p.nameEn} · {p.wards?.length || 0} {locale === 'vi' ? 'đơn vị' : 'units'}
+                            {p.nameEn} · {count} {locale === 'vi' ? 'đơn vị' : 'units'}
                           </div>
                         </div>
                         {isSelected && <Check size={16} className="text-ink shrink-0" />}
@@ -470,9 +593,10 @@ export default function VnAddressSelector({
           <button
             type="button"
             disabled={disabled}
-            onClick={() =>
-              setOpenDropdown((prev) => (prev === 'ward' ? null : 'ward'))
-            }
+            onClick={() => {
+              if (!adminIndex) preloadVnAdminIndex().then(setAdminIndex).catch(() => {});
+              setOpenDropdown((prev) => (prev === 'ward' ? null : 'ward'));
+            }}
             data-testid={`${wardTestId}-trigger`}
             aria-expanded={openDropdown === 'ward'}
             aria-haspopup="listbox"
@@ -511,6 +635,10 @@ export default function VnAddressSelector({
             <div
               data-testid={`${wardTestId}-dropdown`}
               role="listbox"
+              aria-label={t('vnAddress.wardLabel')}
+              onKeyDown={(e) =>
+                handleListKeyNavigation(e, wardListRef, wardSearchInputRef)
+              }
               className="
                 absolute left-0 right-0 z-[100] mt-2
                 w-full
@@ -529,6 +657,7 @@ export default function VnAddressSelector({
                     <input
                       ref={wardSearchInputRef}
                       type="text"
+                      aria-label={t('vnAddress.searchWardPlaceholder')}
                       value={wardQuery}
                       onChange={(e) => {
                         setWardQuery(e.target.value);
@@ -605,8 +734,15 @@ export default function VnAddressSelector({
               </div>
 
               {/* Scrollable List of Wards / Communes / Special Zones */}
-              <div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface">
-                {filteredWards.length === 0 ? (
+              <div
+                ref={wardListRef}
+                className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border/50 bg-surface"
+              >
+                {!adminIndex ? (
+                  <div className="p-6 text-center text-small text-secondary">
+                    {locale === 'vi' ? 'Đang tải danh mục phường/xã...' : 'Loading wards...'}
+                  </div>
+                ) : filteredWards.length === 0 ? (
                   <div className="p-6 text-center text-small text-secondary">
                     {t('vnAddress.noResults')}
                   </div>
@@ -621,7 +757,7 @@ export default function VnAddressSelector({
                         aria-selected={isSelected}
                         onClick={() => handleSelectWard(w)}
                         data-testid={`ward-option-${w.code}`}
-                        className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                        className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors focus-ring ${
                           isSelected
                             ? 'bg-primary/10 text-ink font-medium'
                             : 'hover:bg-canvas text-ink'

@@ -15,7 +15,7 @@ import {
 import AdminShell from './AdminShell';
 import { productsApi, categoriesApi } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
-import { formatAevoTitle } from '../../lib/i18n/dictionaries';
+import { formatAevoTitle } from '../../lib/i18n/shared';
 
 const DEFAULT_IMAGES = [
   'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=1000',

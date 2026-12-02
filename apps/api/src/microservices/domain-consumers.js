@@ -5,22 +5,25 @@
  *   3. user-service:    Consumes USER_REGISTERED, LOYALTY_UPDATED, REVIEW_SUBMITTED
  */
 const { registerServiceConsumer, initEventBus } = require('../utils/eventBus');
-const {
-  syncSingleProductToElasticsearch,
-  syncAllProductsToElasticsearch,
-} = require('../utils/elasticsearch');
+const elasticsearchUtils = require('../utils/elasticsearch');
 const { analyzeReviewSentiment } = require('../utils/sentiment');
 
-let consumersRegistered = false;
+const registeredRoles = new Set();
+
+function shouldRegisterEmbeddedConsumers() {
+  return String(process.env.EMBEDDED_CONSUMERS || 'auto').toLowerCase() !== 'false';
+}
 
 function registerProductServiceConsumer() {
+  if (registeredRoles.has('product-service')) return;
+  registeredRoles.add('product-service');
   registerServiceConsumer(
     'product-service',
     ['ORDER_CREATED', 'ORDER_CANCELLED', 'PRODUCT_CREATED', 'PRODUCT_UPDATED', 'PRODUCT_DELETED', 'INVENTORY_SYNC'],
     async (payload, envelope) => {
       if (envelope.type === 'PRODUCT_CREATED' || envelope.type === 'PRODUCT_UPDATED' || envelope.type === 'PRODUCT_DELETED') {
         if (payload?.productId) {
-          await syncSingleProductToElasticsearch(payload.productId);
+          await elasticsearchUtils.syncSingleProductToElasticsearch(payload.productId);
         }
         return {
           action: 'elasticsearch-product-synced',
@@ -30,9 +33,11 @@ function registerProductServiceConsumer() {
 
       if (envelope.type === 'ORDER_CREATED' || envelope.type === 'ORDER_CANCELLED') {
         const productIds = Array.isArray(payload?.productIds) ? payload.productIds : [];
-        for (const pid of productIds.slice(0, 10)) {
-          await syncSingleProductToElasticsearch(pid);
-        }
+        await Promise.all(
+          productIds
+            .slice(0, 10)
+            .map((pid) => elasticsearchUtils.syncSingleProductToElasticsearch(pid))
+        );
         return {
           action: 'inventory-and-search-index-updated',
           orderNumber: payload?.orderNumber || null,
@@ -42,9 +47,9 @@ function registerProductServiceConsumer() {
 
       if (envelope.type === 'INVENTORY_SYNC') {
         if (payload?.productId) {
-          await syncSingleProductToElasticsearch(payload.productId);
+          await elasticsearchUtils.syncSingleProductToElasticsearch(payload.productId);
         } else {
-          await syncAllProductsToElasticsearch();
+          await elasticsearchUtils.syncAllProductsToElasticsearch();
         }
         return {
           action: 'full-inventory-search-sync',
@@ -58,6 +63,8 @@ function registerProductServiceConsumer() {
 }
 
 function registerOrderServiceConsumer() {
+  if (registeredRoles.has('order-service')) return;
+  registeredRoles.add('order-service');
   registerServiceConsumer(
     'order-service',
     ['ORDER_CREATED', 'ORDER_STATUS_CHANGED', 'ORDER_AUDIT_REQUESTED'],
@@ -77,6 +84,8 @@ function registerOrderServiceConsumer() {
 }
 
 function registerUserServiceConsumer() {
+  if (registeredRoles.has('user-service')) return;
+  registeredRoles.add('user-service');
   registerServiceConsumer(
     'user-service',
     ['USER_REGISTERED', 'LOYALTY_UPDATED', 'REVIEW_SUBMITTED', 'USER_PROFILE_UPDATED'],
@@ -105,9 +114,6 @@ function registerUserServiceConsumer() {
 }
 
 async function registerAllDomainConsumers(role = 'all') {
-  if (consumersRegistered) return;
-  consumersRegistered = true;
-
   if (role === 'all' || role === 'product-service') {
     registerProductServiceConsumer();
   }
@@ -122,6 +128,7 @@ async function registerAllDomainConsumers(role = 'all') {
 }
 
 module.exports = {
+  shouldRegisterEmbeddedConsumers,
   registerProductServiceConsumer,
   registerOrderServiceConsumer,
   registerUserServiceConsumer,

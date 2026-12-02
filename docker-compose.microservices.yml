@@ -1,12 +1,17 @@
 # Microservices Architecture Override for AEVO E-Commerce
-# Runs API Gateway (:3001), Product Microservice (:3002), Order Microservice (:3003),
-# User Microservice (:3004), and Elasticsearch Search Node (:9200) communicating
-# asynchronously over the Redis Pub/Sub intermediary channel (`aevo:events:bus`).
+# Runs API Gateway (:3001) in true reverse-proxy + publisher-only mode alongside
+# Product Microservice (:3002), Order Microservice (:3003), User Microservice (:3004),
+# and Elasticsearch Search Node (:9200) communicating over Redis Pub/Sub (`aevo:events:bus`).
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.microservices.yml up -d
 
 services:
+  api:
+    environment:
+      - GATEWAY_PROXY_MODE=true
+      - EMBEDDED_CONSUMERS=false
+
   product-service:
     environment:
       - SERVICE_ROLE=product-service

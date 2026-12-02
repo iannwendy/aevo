@@ -7,12 +7,13 @@ WORKDIR /app
 COPY package*.json ./
 COPY prisma ./prisma/
 
-RUN npm install && npx prisma generate
+RUN npm install --no-audit --no-fund && npx prisma generate && npm cache clean --force
 
 COPY . .
 
 RUN chmod +x /app/docker-entrypoint.sh
 
+ENV NODE_ENV=production
 ENV NODE_OPTIONS="--dns-result-order=ipv4first"
 
 EXPOSE 3001

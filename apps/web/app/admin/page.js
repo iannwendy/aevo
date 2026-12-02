@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import {
@@ -16,16 +16,6 @@ import {
   BarChart3,
   PieChart as PieChartIcon,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts';
 import AdminShell from '../../components/admin/AdminShell';
 import { analyticsApi } from '../../lib/api';
 import { formatPrice } from '../../lib/utils';
@@ -48,9 +38,10 @@ function getStatusBadgeClass(status) {
 }
 
 export default function AdminDashboardPage() {
-  const { t, locale, catName } = useI18n();
+  const { t, catName } = useI18n();
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [chartLib, setChartLib] = useState(null);
 
   // Simple Dashboard state
   const [simpleData, setSimpleData] = useState({
@@ -93,6 +84,15 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     setMounted(true);
+    let active = true;
+    import('../../components/admin/recharts-bar-bundle')
+      .then((mod) => {
+        if (active) setChartLib(mod);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadSimpleDashboard = useCallback(async () => {
@@ -144,29 +144,48 @@ export default function AdminDashboardPage() {
     loadAdvancedDashboard('custom', startDate, endDate);
   };
 
-  const chartTheme = getChartTheme(mounted ? resolvedTheme : 'light');
+  const chartTheme = useMemo(
+    () => getChartTheme(mounted ? resolvedTheme : 'light'),
+    [mounted, resolvedTheme]
+  );
 
-  const activeComparativeSeries =
-    advancedData.comparativeByInterval?.[chartInterval]?.length > 0
-      ? advancedData.comparativeByInterval[chartInterval]
-      : advancedData.revenueByMonth || [];
+  const activeComparativeSeries = useMemo(
+    () =>
+      advancedData.comparativeByInterval?.[chartInterval]?.length > 0
+        ? advancedData.comparativeByInterval[chartInterval]
+        : advancedData.revenueByMonth || [],
+    [advancedData.comparativeByInterval, advancedData.revenueByMonth, chartInterval]
+  );
 
-  const activeIntervalProductBuckets =
-    advancedData.productTypesByInterval?.[chartInterval] || [];
-  const latestIntervalBucket =
-    activeIntervalProductBuckets.length > 0
-      ? activeIntervalProductBuckets[activeIntervalProductBuckets.length - 1]
-      : null;
+  const latestIntervalBucket = useMemo(() => {
+    const buckets = advancedData.productTypesByInterval?.[chartInterval] || [];
+    return buckets.length > 0 ? buckets[buckets.length - 1] : null;
+  }, [advancedData.productTypesByInterval, chartInterval]);
 
-  const bestSellersChartData = (simpleData.bestSellers || []).map((item) => ({
-    name:
-      item.productName?.length > 22
-        ? `${item.productName.slice(0, 22)}…`
-        : item.productName,
-    fullName: item.productName,
-    units: item._sum?.quantity ?? item.quantitySold ?? 0,
-    revenue: item.revenue || 0,
-  }));
+  const bestSellersChartData = useMemo(
+    () =>
+      (simpleData.bestSellers || []).map((item) => ({
+        name:
+          item.productName?.length > 22
+            ? `${item.productName.slice(0, 22)}…`
+            : item.productName,
+        fullName: item.productName,
+        units: item._sum?.quantity ?? item.quantitySold ?? 0,
+        revenue: item.revenue || 0,
+      })),
+    [simpleData.bestSellers]
+  );
+
+  const {
+    ResponsiveContainer,
+    BarChart,
+    Bar,
+    XAxis,
+    YAxis,
+    CartesianGrid,
+    Tooltip,
+    Legend,
+  } = chartLib || {};
 
   return (
     <AdminShell>
@@ -307,29 +326,33 @@ export default function AdminDashboardPage() {
 
                 {mounted && bestSellersChartData.length > 0 && (
                   <div className="h-60 w-full mb-4">
-                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
-                      <BarChart
-                        data={bestSellersChartData}
-                        margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid {...chartTheme.cartesianGrid} />
-                        <XAxis dataKey="name" {...chartTheme.axis} />
-                        <YAxis allowDecimals={false} {...chartTheme.axis} />
-                        <Tooltip
-                          contentStyle={chartTheme.tooltip.contentStyle}
-                          labelStyle={chartTheme.tooltip.labelStyle}
-                          itemStyle={chartTheme.tooltip.itemStyle}
-                          cursor={chartTheme.tooltip.cursor}
-                        />
-                        <Bar
-                          dataKey="units"
-                          name="Units Sold"
-                          fill={chartTheme.series.primary}
-                          radius={[6, 6, 0, 0]}
-                          isAnimationActive={false}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    {chartLib ? (
+                      <ResponsiveContainer width="100%" height="100%" debounce={50}>
+                        <BarChart
+                          data={bestSellersChartData}
+                          margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
+                        >
+                          <CartesianGrid {...chartTheme.cartesianGrid} />
+                          <XAxis dataKey="name" {...chartTheme.axis} />
+                          <YAxis allowDecimals={false} {...chartTheme.axis} />
+                          <Tooltip
+                            contentStyle={chartTheme.tooltip.contentStyle}
+                            labelStyle={chartTheme.tooltip.labelStyle}
+                            itemStyle={chartTheme.tooltip.itemStyle}
+                            cursor={chartTheme.tooltip.cursor}
+                          />
+                          <Bar
+                            dataKey="units"
+                            name="Units Sold"
+                            fill={chartTheme.series.primary}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="h-full w-full rounded-xl aevo-skeleton-shimmer" />
+                    )}
                   </div>
                 )}
 
@@ -644,42 +667,46 @@ export default function AdminDashboardPage() {
                 </h3>
                 {mounted && activeComparativeSeries.length > 0 ? (
                   <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
-                      <BarChart
-                        data={activeComparativeSeries}
-                        margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid {...chartTheme.cartesianGrid} />
-                        <XAxis dataKey="label" {...chartTheme.axis} />
-                        <YAxis
-                          width={108}
-                          tickFormatter={(val) => formatPrice(Number(val) || 0)}
-                          {...chartTheme.axis}
-                        />
-                        <Tooltip
-                          contentStyle={chartTheme.tooltip.contentStyle}
-                          labelStyle={chartTheme.tooltip.labelStyle}
-                          itemStyle={chartTheme.tooltip.itemStyle}
-                          cursor={chartTheme.tooltip.cursor}
-                          formatter={(val) => formatPrice(Number(val) || 0)}
-                        />
-                        <Legend />
-                        <Bar
-                          dataKey="revenue"
-                          name="Revenue (VND)"
-                          fill={chartTheme.series.primary}
-                          radius={[6, 6, 0, 0]}
-                          isAnimationActive={false}
-                        />
-                        <Bar
-                          dataKey="profit"
-                          name="Profit (VND)"
-                          fill={chartTheme.series.accent}
-                          radius={[6, 6, 0, 0]}
-                          isAnimationActive={false}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    {chartLib ? (
+                      <ResponsiveContainer width="100%" height="100%" debounce={50}>
+                        <BarChart
+                          data={activeComparativeSeries}
+                          margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
+                        >
+                          <CartesianGrid {...chartTheme.cartesianGrid} />
+                          <XAxis dataKey="label" {...chartTheme.axis} />
+                          <YAxis
+                            width={108}
+                            tickFormatter={(val) => formatPrice(Number(val) || 0)}
+                            {...chartTheme.axis}
+                          />
+                          <Tooltip
+                            contentStyle={chartTheme.tooltip.contentStyle}
+                            labelStyle={chartTheme.tooltip.labelStyle}
+                            itemStyle={chartTheme.tooltip.itemStyle}
+                            cursor={chartTheme.tooltip.cursor}
+                            formatter={(val) => formatPrice(Number(val) || 0)}
+                          />
+                          <Legend />
+                          <Bar
+                            dataKey="revenue"
+                            name="Revenue (VND)"
+                            fill={chartTheme.series.primary}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                          <Bar
+                            dataKey="profit"
+                            name="Profit (VND)"
+                            fill={chartTheme.series.accent}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="h-full w-full rounded-xl aevo-skeleton-shimmer" />
+                    )}
                   </div>
                 ) : (
                   <p className="text-small text-secondary py-12 text-center">
@@ -697,37 +724,41 @@ export default function AdminDashboardPage() {
                 </h3>
                 {mounted && activeComparativeSeries.length > 0 ? (
                   <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%" debounce={50}>
-                      <BarChart
-                        data={activeComparativeSeries}
-                        margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid {...chartTheme.cartesianGrid} />
-                        <XAxis dataKey="label" {...chartTheme.axis} />
-                        <YAxis allowDecimals={false} {...chartTheme.axis} />
-                        <Tooltip
-                          contentStyle={chartTheme.tooltip.contentStyle}
-                          labelStyle={chartTheme.tooltip.labelStyle}
-                          itemStyle={chartTheme.tooltip.itemStyle}
-                          cursor={chartTheme.tooltip.cursor}
-                        />
-                        <Legend />
-                        <Bar
-                          dataKey="productsSold"
-                          name="Products Sold (Units)"
-                          fill={chartTheme.series.primary}
-                          radius={[6, 6, 0, 0]}
-                          isAnimationActive={false}
-                        />
-                        <Bar
-                          dataKey="orders"
-                          name="Orders Count"
-                          fill={chartTheme.series.accent}
-                          radius={[6, 6, 0, 0]}
-                          isAnimationActive={false}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    {chartLib ? (
+                      <ResponsiveContainer width="100%" height="100%" debounce={50}>
+                        <BarChart
+                          data={activeComparativeSeries}
+                          margin={{ top: 10, right: 16, left: 0, bottom: 8 }}
+                        >
+                          <CartesianGrid {...chartTheme.cartesianGrid} />
+                          <XAxis dataKey="label" {...chartTheme.axis} />
+                          <YAxis allowDecimals={false} {...chartTheme.axis} />
+                          <Tooltip
+                            contentStyle={chartTheme.tooltip.contentStyle}
+                            labelStyle={chartTheme.tooltip.labelStyle}
+                            itemStyle={chartTheme.tooltip.itemStyle}
+                            cursor={chartTheme.tooltip.cursor}
+                          />
+                          <Legend />
+                          <Bar
+                            dataKey="productsSold"
+                            name="Products Sold (Units)"
+                            fill={chartTheme.series.primary}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                          <Bar
+                            dataKey="orders"
+                            name="Orders Count"
+                            fill={chartTheme.series.accent}
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="h-full w-full rounded-xl aevo-skeleton-shimmer" />
+                    )}
                   </div>
                 ) : (
                   <p className="text-small text-secondary py-12 text-center">

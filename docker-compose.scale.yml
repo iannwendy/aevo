@@ -1,9 +1,23 @@
 # Horizontal Scaling Override for AEVO E-Commerce
 # Launches 2 stateless API instances (api-1, api-2) behind an Nginx load balancer
-# sharing Redis (session state + Socket.IO pub/sub) and PostgreSQL.
+# sharing Redis (session state + rate limiting + Socket.IO pub/sub) and PostgreSQL.
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+
+x-api-replica-common: &api-replica-common
+  build:
+    context: ./apps/api
+    dockerfile: ../../docker/Dockerfile.api
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    api:
+      condition: service_healthy
+  networks:
+    - aevo-network
 
 services:
   api:
@@ -12,78 +26,60 @@ services:
       - INSTANCE_ID=api-primary
 
   api-1:
-    build:
-      context: ./apps/api
-      dockerfile: ../../docker/Dockerfile.api
+    <<: *api-replica-common
     environment:
       - NODE_ENV=production
       - INSTANCE_ID=api-replica-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
-      - CLIENT_URL=http://localhost:3000
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
+      - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:3001}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-699562916647-lhh1cqbt00qmu2qf44qr8kcdeitkmslb.apps.googleusercontent.com}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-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}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - FACEBOOK_APP_ID=${FACEBOOK_APP_ID:-}
+      - FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET:-}
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - PRODUCT_SERVICE_URL=http://product-service:3002
       - ORDER_SERVICE_URL=http://order-service:3003
       - USER_SERVICE_URL=http://user-service:3004
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-AQ.Ab8RN6JUyM8clSYfyJEH5zWnnTgwjluDR-1xZLIcwZOooAwCkA}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}
-      - SMTP_USER=${SMTP_USER:-baominh.internship@gmail.com}
-      - SMTP_PASS=${SMTP_PASS:-ewscrhryhmsndyxi}
-      - SMTP_FROM=${SMTP_FROM:-AEVO Store <baominh.internship@gmail.com>}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-AEVO Store <no-reply@aevo.io.vn>}
       - PORT=3001
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    networks:
-      - aevo-network
 
   api-2:
-    build:
-      context: ./apps/api
-      dockerfile: ../../docker/Dockerfile.api
+    <<: *api-replica-common
     environment:
       - NODE_ENV=production
       - INSTANCE_ID=api-replica-2
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-aevo-dev-secret-key-change-in-production}
-      - CLIENT_URL=http://localhost:3000
+      - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
+      - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:3001}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-699562916647-lhh1cqbt00qmu2qf44qr8kcdeitkmslb.apps.googleusercontent.com}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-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}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - FACEBOOK_APP_ID=${FACEBOOK_APP_ID:-}
+      - FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET:-}
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - PRODUCT_SERVICE_URL=http://product-service:3002
       - ORDER_SERVICE_URL=http://order-service:3003
       - USER_SERVICE_URL=http://user-service:3004
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-AQ.Ab8RN6JUyM8clSYfyJEH5zWnnTgwjluDR-1xZLIcwZOooAwCkA}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}
-      - SMTP_USER=${SMTP_USER:-baominh.internship@gmail.com}
-      - SMTP_PASS=${SMTP_PASS:-ewscrhryhmsndyxi}
-      - SMTP_FROM=${SMTP_FROM:-AEVO Store <baominh.internship@gmail.com>}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-AEVO Store <no-reply@aevo.io.vn>}
       - PORT=3001
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    networks:
-      - aevo-network
 
   nginx-lb:
     image: nginx:1.27-alpine

@@ -17,7 +17,9 @@ const prisma = require('../utils/prisma');
 const { isAllowedOrigin } = require('../config/origins');
 const { sanitizeRequest } = require('../utils/security');
 const { errorHandler, notFoundHandler } = require('../middleware/errorHandler');
-const { INSTANCE_ID, getRedisStatus } = require('../utils/redis');
+const { createCompressionMiddleware } = require('../middleware/compression');
+const { INSTANCE_ID, redisClient, getRedisStatus } = require('../utils/redis');
+const { registerGracefulShutdown } = require('../utils/shutdown');
 const { EVENT_CHANNEL, getEventHistory } = require('../utils/eventBus');
 const { registerAllDomainConsumers } = require('./domain-consumers');
 const {
@@ -49,7 +51,13 @@ async function startElasticsearchNode() {
     })
   );
   app.use(express.json({ limit: '2mb' }));
+  app.use('/_bulk', express.text({ type: 'application/x-ndjson', limit: '4mb' }));
+  app.use(createCompressionMiddleware({ threshold: 1024 }));
   app.use(sanitizeRequest);
+  app.use((req, res, next) => {
+    res.setHeader('X-Aevo-Es-Node', '1');
+    next();
+  });
 
   // Initial sync from PostgreSQL on startup
   syncAllProductsToElasticsearch().catch(() => {});
@@ -107,6 +115,26 @@ async function startElasticsearchNode() {
     return next();
   };
 
+  app.post('/_bulk', requireInternalSyncAuth, (req, res) => {
+    const raw = typeof req.body === 'string' ? req.body : '';
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    let indexed = 0;
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      try {
+        const meta = JSON.parse(lines[i]);
+        const doc = JSON.parse(lines[i + 1]);
+        const docId = meta?.index?._id || doc?.id;
+        if (docId) {
+          localIndex.indexDocument(docId, { ...doc, id: docId });
+          indexed += 1;
+        }
+      } catch {
+        // Ignore malformed bulk pair
+      }
+    }
+    res.json({ took: 1, errors: false, indexed, total: localIndex.documents.size });
+  });
+
   app.post('/:index/_bulk_sync', requireInternalSyncAuth, (req, res) => {
     const docs = Array.isArray(req.body?.documents) ? req.body.documents.slice(0, 1000) : [];
     localIndex.clear();
@@ -146,9 +174,10 @@ async function startElasticsearchNode() {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[elasticsearch] Search engine node listening on port ${PORT}`);
   });
+  registerGracefulShutdown({ server, prisma, redisClient, name: 'elasticsearch' });
 }
 
 async function startDomainMicroservice() {
@@ -164,6 +193,7 @@ async function startDomainMicroservice() {
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
   app.use(cookieParser());
+  app.use(createCompressionMiddleware({ threshold: 1024 }));
   app.use(sanitizeRequest);
 
   app.use((req, res, next) => {
@@ -225,9 +255,10 @@ async function startDomainMicroservice() {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[microservice:${SERVICE_ROLE}] running on port ${PORT} (instance: ${INSTANCE_ID})`);
   });
+  registerGracefulShutdown({ server, prisma, redisClient, name: SERVICE_ROLE });
 }
 
 if (SERVICE_ROLE === 'elasticsearch') {

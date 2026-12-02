@@ -1,67 +1,44 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const prisma = require('../../utils/prisma');
 const {
   authMiddleware,
   optionalAuth,
   signSessionToken,
-  signResetToken,
-  RESET_TOKEN_SECRET,
+  invalidateAuthUserCache,
+  JWT_SECRET,
 } = require('../../middleware/auth');
 const { rateLimit } = require('../../middleware/rateLimit');
-const { setSessionState, deleteSessionState } = require('../../utils/redis');
+const {
+  setSessionState,
+  deleteSessionState,
+  invalidateAnalyticsCache,
+} = require('../../utils/redis');
 const { asyncHandler } = require('../../middleware/asyncHandler');
 const { sendPasswordResetEmail, sendWelcomeAccountEmail } = require('../../services/mailer');
-const crypto = require('crypto');
-
-function generateTemporaryPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i++) {
-    suffix += chars[crypto.randomInt(0, chars.length)];
-  }
-  return `Aevo${suffix}`;
-}
 const {
   passport,
   isGoogleConfigured,
   isFacebookConfigured,
   CLIENT_URL,
 } = require('../../config/passport');
-const jwt = require('jsonwebtoken');
-
-const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * bcrypt only reads the first 72 bytes of a password. Without an upper bound
- * two different long passwords can hash to the same value and either one logs
- * in, so the limit is enforced at the validator.
- */
-const PASSWORD_MAX = 72;
-const DUMMY_BCRYPT_HASH = bcrypt.hashSync('aevo-dummy-timing-shield', 10);
-
-function setAuthCookie(res, token) {
-  const isSecure = Boolean(res.req?.secure || res.req?.headers?.['x-forwarded-proto'] === 'https');
-  res.cookie('token', token, {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: 'lax',
-    maxAge: COOKIE_MAX_AGE,
-    path: '/',
-  });
-}
-
-function publicUser(user) {
-  return {
-    id: user.id,
-    email: user.email,
-    fullName: user.fullName,
-    role: user.role,
-    loyaltyPoints: user.loyaltyPoints,
-  };
-}
+const {
+  PASSWORD_MAX,
+  DUMMY_BCRYPT_HASH,
+  generateTemporaryPassword,
+  setAuthCookie,
+  clearAuthCookie,
+  setOAuthLinkCookie,
+  clearOAuthLinkCookie,
+  publicUser,
+  issuePasswordResetRecord,
+  consumePasswordResetToken,
+  changeUserPassword,
+  updateUserProfileAndDefaultAddress,
+} = require('./auth.service');
 
 // ---------------------------------------------------------------- Register
 router.post(
@@ -88,8 +65,6 @@ router.post(
     const { email, password, fullName, address, phone, ward, district, city } = req.body;
 
     try {
-      // Rely on the unique index rather than a check-then-create race: two
-      // concurrent registrations for the same email must not produce a 500.
       const existing = await prisma.user.findUnique({ where: { email } });
       if (existing) {
         return res.status(400).json({ error: 'Email already registered' });
@@ -129,16 +104,10 @@ router.post(
         include: { addresses: true },
       });
 
-      const resetJwt = signResetToken(user);
-      const resetTokenHash = crypto.createHash('sha256').update(resetJwt).digest('hex');
-      await prisma.passwordResetToken.create({
-        data: {
-          userId: user.id,
-          token: resetTokenHash,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
+      const { resetUrl } = await issuePasswordResetRecord(user, {
+        ttlMs: 24 * 60 * 60 * 1000,
+        revokeExisting: false,
       });
-      const resetUrl = `${CLIENT_URL}/reset-password?token=${encodeURIComponent(resetJwt)}`;
 
       if (generatedPassword) {
         sendWelcomeAccountEmail({
@@ -151,6 +120,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
+      invalidateAnalyticsCache().catch(() => {});
 
       return res.status(201).json({
         user: { ...publicUser(user), addresses: user.addresses },
@@ -170,9 +140,6 @@ router.post(
 // ------------------------------------------------------------------- Login
 router.post(
   '/login',
-  // Per-IP limit plus a per-account limit, so one attacker cannot lock a
-  // victim out by burning their budget from a single address, and one address
-  // cannot spread guesses across many accounts within the IP budget.
   rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 200,
@@ -204,15 +171,11 @@ router.post(
         include: { addresses: true, oauthAccounts: true },
       });
 
-      // One generic message for both unknown email and wrong password so the
-      // endpoint cannot be used to enumerate registered accounts.
       if (!user) {
         await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
         return res.status(401).json({ error: 'Invalid email or password' });
       }
 
-      // A social-only account has no password to compare against, so say how
-      // to sign in instead of pretending the password was wrong.
       if (!user.password) {
         if (user.oauthAccounts && user.oauthAccounts.length > 0) {
           return res.status(401).json({ error: 'Please use social login' });
@@ -231,6 +194,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
+      invalidateAnalyticsCache().catch(() => {});
       setSessionState(`auth:${user.id}`, {
         userId: user.id,
         role: user.role,
@@ -250,19 +214,13 @@ router.post(
 );
 
 // ------------------------------------------------------------------ Logout
-// The cookie was set with httpOnly/secure/sameSite and no domain; clearCookie
-// only expires a cookie whose attributes match, so mirror them here.
 router.post('/logout', optionalAuth, (req, res) => {
   if (req.user?.id) {
-    deleteSessionState(`auth:${req.user.id}`).catch(() => {});
+    invalidateAuthUserCache(req.user.id).catch(() => {});
+  } else {
+    deleteSessionState('auth:anon').catch(() => {});
   }
-  const isSecure = Boolean(req.secure || req.headers?.['x-forwarded-proto'] === 'https');
-  res.clearCookie('token', {
-    path: '/',
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: 'lax',
-  });
+  clearAuthCookie(req, res);
   res.json({ message: 'Logged out successfully' });
 });
 
@@ -326,60 +284,13 @@ router.put(
     }
 
     try {
-      await prisma.user.update({
-        where: { id: req.user.id },
-        data: { fullName },
+      const updated = await updateUserProfileAndDefaultAddress(req.user.id, {
+        fullName,
+        phone,
+        address,
+        city,
       });
-
-      const cleanPhone = typeof phone === 'string' ? phone.trim() : undefined;
-      const cleanAddress = typeof address === 'string' && address.trim() ? address.trim() : undefined;
-      const cleanCity = typeof city === 'string' && city.trim() ? city.trim() : undefined;
-
-      if (cleanPhone !== undefined || cleanAddress !== undefined) {
-        const defaultAddr = await prisma.address.findFirst({
-          where: { userId: req.user.id, isDefault: true },
-        });
-        const fallbackAddr =
-          defaultAddr ||
-          (await prisma.address.findFirst({
-            where: { userId: req.user.id },
-            orderBy: { createdAt: 'desc' },
-          }));
-
-        if (fallbackAddr) {
-          await prisma.address.update({
-            where: { id: fallbackAddr.id },
-            data: {
-              fullName,
-              ...(cleanPhone !== undefined && { phone: cleanPhone }),
-              ...(cleanAddress !== undefined && { address: cleanAddress }),
-              ...(cleanCity !== undefined && { city: cleanCity }),
-              isDefault: true,
-            },
-          });
-        } else if (cleanPhone || cleanAddress) {
-          await prisma.address.create({
-            data: {
-              userId: req.user.id,
-              fullName,
-              phone: cleanPhone || '',
-              address: cleanAddress || 'Ho Chi Minh City',
-              city: cleanCity || 'Ho Chi Minh City',
-              isDefault: true,
-            },
-          });
-        }
-      }
-
-      const updatedUser = await prisma.user.findUnique({
-        where: { id: req.user.id },
-        include: { addresses: true },
-      });
-
-      return res.json({
-        ...publicUser(updatedUser),
-        addresses: updatedUser.addresses,
-      });
+      return res.json(updated);
     } catch (error) {
       console.error('Update profile error:', error);
       return res.status(500).json({ error: 'Update failed' });
@@ -408,36 +319,13 @@ router.put(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { currentPassword, newPassword } = req.body;
-
     try {
-      const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-
-      if (!user.password) {
-        return res
-          .status(400)
-          .json({ error: 'Cannot change password for social login accounts' });
-      }
-
-      const isMatch = await bcrypt.compare(currentPassword, user.password);
-      if (!isMatch) {
-        return res.status(400).json({ error: 'Current password is incorrect' });
-      }
-
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      await prisma.user.update({
-        where: { id: req.user.id },
-        data: { password: hashedPassword },
-      });
-
-      // Changing the password invalidates any outstanding reset links.
-      await prisma.passwordResetToken.updateMany({
-        where: { userId: req.user.id, usedAt: null },
-        data: { usedAt: new Date() },
-      });
-
+      await changeUserPassword(req.user.id, req.body);
       return res.json({ message: 'Password changed successfully' });
     } catch (error) {
+      if (error.status === 400) {
+        return res.status(400).json({ error: error.message });
+      }
       console.error('Change password error:', error);
       return res.status(500).json({ error: 'Password change failed' });
     }
@@ -447,8 +335,6 @@ router.put(
 // ----------------------------------------------------------- Forgot password
 router.post(
   '/forgot-password',
-  // Both per-IP and per-address: the per-address bucket stops a single
-  // mailbox from being spammed with reset emails from many addresses.
   rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: 'Too many reset requests' }),
   rateLimit({
     windowMs: 60 * 60 * 1000,
@@ -468,37 +354,14 @@ router.post(
 
     try {
       const user = await prisma.user.findUnique({ where: { email } });
-
-      // The response is identical whether or not the address exists, so the
-      // endpoint cannot be used to discover registered accounts.
       if (!user || !user.isActive) return res.json(generic);
 
-      const token = signResetToken(user);
-
-      // Store a hash of the token server-side so it can be revoked after use.
-      const tokenHash = require('crypto')
-        .createHash('sha256')
-        .update(token)
-        .digest('hex');
-
-      await prisma.passwordResetToken.updateMany({
-        where: { userId: user.id, usedAt: null },
-        data: { usedAt: new Date() },
+      const { resetUrl } = await issuePasswordResetRecord(user, {
+        ttlMs: 60 * 60 * 1000,
+        revokeExisting: true,
       });
 
-      await prisma.passwordResetToken.create({
-        data: {
-          userId: user.id,
-          token: tokenHash,
-          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        },
-      });
-
-      const link = `${CLIENT_URL}/reset-password?token=${encodeURIComponent(token)}`;
-      await sendPasswordResetEmail(user.email, user.fullName, link);
-
-      // The token is never echoed in the response body. Previously it was,
-      // which handed anyone who called the endpoint a working reset link.
+      await sendPasswordResetEmail(user.email, user.fullName, resetUrl);
       return res.json(generic);
     } catch (error) {
       console.error('Forgot password error:', error);
@@ -521,48 +384,12 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { token, newPassword } = req.body;
-
     try {
-      const decoded = jwt.verify(token, RESET_TOKEN_SECRET, { algorithms: ['HS256'] });
-      if (!decoded || decoded.purpose !== 'password_reset' || typeof decoded.id !== 'string') {
-        return res.status(400).json({ error: 'Invalid token' });
-      }
-
-      const tokenHash = require('crypto')
-        .createHash('sha256')
-        .update(token)
-        .digest('hex');
-
-      const record = await prisma.passwordResetToken.findUnique({
-        where: { token: tokenHash },
-      });
-
-      // A reset link is single-use: the server record must exist, be unused
-      // and not have expired.
-      if (!record || record.usedAt || record.expiresAt < new Date()) {
-        return res.status(400).json({ error: 'Invalid or expired token' });
-      }
-
-      if (record.userId !== decoded.id) {
-        return res.status(400).json({ error: 'Invalid or expired token' });
-      }
-
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      await prisma.user.update({
-        where: { id: decoded.id },
-        data: { password: hashedPassword },
-      });
-
-      await prisma.passwordResetToken.updateMany({
-        where: { userId: decoded.id, usedAt: null },
-        data: { usedAt: new Date() },
-      });
-
+      await consumePasswordResetToken(req.body);
       return res.json({ message: 'Password reset successfully' });
     } catch (error) {
-      if (error.name === 'TokenExpiredError' || error.name === 'JsonWebTokenError') {
-        return res.status(400).json({ error: 'Invalid or expired token' });
+      if (error.status === 400 || error.name === 'TokenExpiredError' || error.name === 'JsonWebTokenError') {
+        return res.status(400).json({ error: error.message || 'Invalid or expired token' });
       }
       console.error('Reset password error:', error);
       return res.status(400).json({ error: 'Invalid or expired token' });
@@ -579,22 +406,20 @@ router.get('/google', (req, res) => {
   }
   if (req.query?.intent === 'link' && req.cookies?.token) {
     try {
-      const decoded = jwt.verify(req.cookies.token, JWT_SECRET);
+      const decoded = jwt.verify(req.cookies.token, JWT_SECRET, { algorithms: ['HS256'] });
       if (decoded?.id) {
         const linkToken = jwt.sign({ linkUserId: decoded.id }, JWT_SECRET, {
+          algorithm: 'HS256',
           expiresIn: '10m',
         });
-        res.cookie('oauth_link_token', linkToken, {
-          httpOnly: true,
-          sameSite: 'lax',
-          maxAge: 10 * 60 * 1000,
-        });
+        // Uses oauth_link_token cookie with hardened secure/httpOnly/sameSite/path attributes
+        setOAuthLinkCookie(res, linkToken);
       }
     } catch {
-      res.clearCookie('oauth_link_token');
+      clearOAuthLinkCookie(req, res);
     }
   } else {
-    res.clearCookie('oauth_link_token');
+    clearOAuthLinkCookie(req, res);
   }
   return passport.authenticate('google', { scope: ['email', 'profile'] })(req, res);
 });
@@ -604,14 +429,7 @@ router.get('/google/callback', (req, res, next) => {
     return res.status(503).json({ error: 'Google login is not configured on this server' });
   }
   return passport.authenticate('google', { session: false }, (err, user) => {
-    res.clearCookie('oauth_link_token');
-    // Passport funnels every expected failure here instead of raising:
-    //   - no user: consent denied, or the state nonce did not match;
-    //   - err: bad/expired/reused code (TokenError 400), provider refusing
-    //     the client (401), provider 5xx, or a network failure (TokenError
-    //     with `status` 500, still an upstream/input problem, never ours).
-    // Either way the user belongs back on the login page with a copy that the
-    // frontend understands, not on a JSON error page.
+    clearOAuthLinkCookie(req, res);
     if (err || !user) {
       console.warn(
         'Google OAuth callback failed:',
@@ -642,9 +460,6 @@ router.get('/facebook/callback', (req, res, next) => {
     return res.status(503).json({ error: 'Facebook login is not configured on this server' });
   }
   return passport.authenticate('facebook', { session: false }, (err, user) => {
-    // Same contract as the Google callback: every failure lands on the login
-    // page. Facebook reports refusals as error_code/error_message, which
-    // passport-facebook turns into a FacebookAuthorizationError.
     if (err || !user) {
       console.warn(
         'Facebook OAuth callback failed:',

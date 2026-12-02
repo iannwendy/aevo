@@ -2,15 +2,25 @@ const express = require('express');
 const router = express.Router();
 const prisma = require('../../utils/prisma');
 const { authMiddleware, adminOnly } = require('../../middleware/auth');
+const { rateLimit } = require('../../middleware/rateLimit');
 
 const CODE_REGEX = /^[A-Z0-9]{5}$/;
 
+const discountValidateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: 'Too many discount validation attempts, please try again later',
+});
+
 // Validate discount code (public — used during checkout)
-router.get('/validate/:code', async (req, res) => {
+router.get('/validate/:code', discountValidateLimiter, async (req, res) => {
   try {
     const rawCode = String(req.params.code || '').trim().toUpperCase();
     if (!rawCode) {
       return res.status(400).json({ error: 'Discount code is required' });
+    }
+    if (rawCode.length > 20) {
+      return res.status(400).json({ error: 'Invalid discount code length' });
     }
 
     const discount = await prisma.discount.findUnique({
@@ -249,14 +259,20 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       if (!Number.isFinite(parsedVal) || parsedVal <= 0) {
         return res.status(400).json({ error: 'Discount value must be greater than 0' });
       }
-      if ((discountType === 'percentage' || discountType === undefined) && parsedVal > 100) {
-        const existing = await prisma.discount.findUnique({ where: { id } });
-        const effectiveType = discountType || existing?.discountType || 'percentage';
-        if (effectiveType === 'percentage' && parsedVal > 100) {
-          return res
-            .status(400)
-            .json({ error: 'Percentage discount cannot exceed 100%' });
-        }
+    }
+
+    if (discountValue !== undefined || discountType === 'percentage') {
+      const existing =
+        discountType === undefined || discountValue === undefined
+          ? await prisma.discount.findUnique({ where: { id } })
+          : null;
+      const effectiveType = discountType || existing?.discountType || 'percentage';
+      const effectiveVal =
+        discountValue !== undefined ? Number(discountValue) : Number(existing?.discountValue || 0);
+      if (effectiveType === 'percentage' && effectiveVal > 100) {
+        return res
+          .status(400)
+          .json({ error: 'Percentage discount cannot exceed 100%' });
       }
     }
 

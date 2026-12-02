@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../../utils/prisma');
-const { authMiddleware, adminOnly } = require('../../middleware/auth');
-const { deleteSessionState } = require('../../utils/redis');
+const { authMiddleware, adminOnly, invalidateAuthUserCache } = require('../../middleware/auth');
 
 const MAX_ADDRESSES_PER_USER = 25;
 
@@ -232,7 +231,7 @@ router.get('/', authMiddleware, adminOnly, async (req, res) => {
 
     const where = {};
     if (search && String(search).trim()) {
-      const q = String(search).trim();
+      const q = String(search).trim().slice(0, 120);
       where.OR = [
         { email: { contains: q, mode: 'insensitive' } },
         { fullName: { contains: q, mode: 'insensitive' } },
@@ -375,72 +374,81 @@ router.put('/:id', authMiddleware, adminOnly, async (req, res) => {
       return res.status(400).json({ error: 'Invalid email address format' });
     }
 
-    await prisma.user.update({
-      where: { id },
-      data: {
-        ...(fullName !== undefined &&
-          String(fullName).trim() && { fullName: updatedFullName }),
-        ...(cleanEmail && { email: cleanEmail }),
-        ...(role !== undefined &&
-          role === 'CUSTOMER' &&
-          id !== req.user.id && { role: 'CUSTOMER' }),
-        ...(isActive !== undefined && { isActive: Boolean(isActive) }),
-        ...(loyaltyPoints !== undefined &&
-          Number.isFinite(Number(loyaltyPoints)) && {
-            loyaltyPoints: Math.min(100000000, Math.max(0, parseInt(loyaltyPoints, 10) || 0)),
-          }),
-      },
-    });
-
     const cleanPhone = typeof phone === 'string' ? phone.trim() : undefined;
     const cleanAddress = typeof address === 'string' ? address.trim() : undefined;
     const cleanWard = typeof ward === 'string' && ward.trim() ? ward.trim() : undefined;
     const cleanCity = typeof city === 'string' && city.trim() ? city.trim() : undefined;
 
-    if (cleanPhone !== undefined || cleanAddress !== undefined || cleanWard !== undefined || cleanCity !== undefined) {
-      const defaultAddr =
-        existingUser.addresses.find((a) => a.isDefault) || existingUser.addresses[0];
-      if (defaultAddr) {
-        await prisma.address.update({
-          where: { id: defaultAddr.id },
-          data: {
-            fullName: updatedFullName,
-            ...(cleanPhone !== undefined && { phone: cleanPhone }),
-            ...(cleanAddress !== undefined && cleanAddress && { address: cleanAddress }),
-            ...(cleanWard !== undefined && { ward: cleanWard, district: null }),
-            ...(cleanCity !== undefined && { city: cleanCity }),
-            isDefault: true,
-          },
-        });
-      } else if (cleanPhone || cleanAddress) {
-        await prisma.address.create({
-          data: {
-            userId: id,
-            fullName: updatedFullName,
-            phone: cleanPhone || '',
-            address: cleanAddress || 'Thành phố Hồ Chí Minh',
-            ward: cleanWard || null,
-            district: null,
-            city: cleanCity || 'Thành phố Hồ Chí Minh',
-            isDefault: true,
-          },
-        });
-      }
-    }
+    const user = await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          ...(fullName !== undefined &&
+            String(fullName).trim() && { fullName: updatedFullName }),
+          ...(cleanEmail && { email: cleanEmail }),
+          ...(role !== undefined &&
+            role === 'CUSTOMER' &&
+            id !== req.user.id && { role: 'CUSTOMER' }),
+          ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+          ...(loyaltyPoints !== undefined &&
+            Number.isFinite(Number(loyaltyPoints)) && {
+              loyaltyPoints: Math.min(100000000, Math.max(0, parseInt(loyaltyPoints, 10) || 0)),
+            }),
+        },
+      });
 
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        isActive: true,
-        loyaltyPoints: true,
-        createdAt: true,
-        addresses: true,
-      },
+      if (
+        cleanPhone !== undefined ||
+        cleanAddress !== undefined ||
+        cleanWard !== undefined ||
+        cleanCity !== undefined
+      ) {
+        const defaultAddr =
+          existingUser.addresses.find((a) => a.isDefault) || existingUser.addresses[0];
+        if (defaultAddr) {
+          await tx.address.update({
+            where: { id: defaultAddr.id },
+            data: {
+              fullName: updatedFullName,
+              ...(cleanPhone !== undefined && { phone: cleanPhone }),
+              ...(cleanAddress !== undefined && cleanAddress && { address: cleanAddress }),
+              ...(cleanWard !== undefined && { ward: cleanWard, district: null }),
+              ...(cleanCity !== undefined && { city: cleanCity }),
+              isDefault: true,
+            },
+          });
+        } else if (cleanPhone || cleanAddress) {
+          await tx.address.create({
+            data: {
+              userId: id,
+              fullName: updatedFullName,
+              phone: cleanPhone || '',
+              address: cleanAddress || 'Thành phố Hồ Chí Minh',
+              ward: cleanWard || null,
+              district: null,
+              city: cleanCity || 'Thành phố Hồ Chí Minh',
+              isDefault: true,
+            },
+          });
+        }
+      }
+
+      return tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          isActive: true,
+          loyaltyPoints: true,
+          createdAt: true,
+          addresses: true,
+        },
+      });
     });
+
+    await invalidateAuthUserCache(id);
 
     res.json(user);
   } catch (error) {
@@ -463,6 +471,17 @@ router.put('/:id/ban', authMiddleware, adminOnly, async (req, res) => {
       return res.status(400).json({ error: 'Cannot ban your own admin account' });
     }
 
+    const existing = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    if (existing.role === 'ADMIN') {
+      return res.status(400).json({ error: 'Cannot ban an administrator account' });
+    }
+
     const user = await prisma.user.update({
       where: { id },
       data: { isActive: false },
@@ -475,7 +494,7 @@ router.put('/:id/ban', authMiddleware, adminOnly, async (req, res) => {
       },
     });
 
-    deleteSessionState(`auth:${id}`).catch(() => {});
+    await invalidateAuthUserCache(id);
 
     res.json({ message: 'User banned', ...user, user });
   } catch (error) {
@@ -502,6 +521,8 @@ router.put('/:id/unban', authMiddleware, adminOnly, async (req, res) => {
         isActive: true,
       },
     });
+
+    await invalidateAuthUserCache(id);
 
     res.json({ message: 'User unbanned', ...user, user });
   } catch (error) {

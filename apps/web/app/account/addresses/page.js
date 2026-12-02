@@ -93,7 +93,7 @@ export default function AddressesPage() {
     const defaultWardForProvince =
       matchedProvince?.code === '79'
         ? 'Phường Bến Thành'
-        : matchedProvince?.wards?.[0]?.name || 'Phường Bến Thành';
+        : matchedProvince?.wards?.[0]?.name || matchedProvince?.firstWard || 'Phường Bến Thành';
 
     setEditingId(addr.id);
     setFormData({

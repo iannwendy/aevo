@@ -3,6 +3,10 @@
  * Analyzes customer comments and star ratings for computer & PC component reviews,
  * extracting polarity (POSITIVE / NEUTRAL / NEGATIVE), normalized score (-1..+1),
  * confidence (0..1), and hardware-specific aspects (performance, thermals, display, etc.).
+ *
+ * Pre-indexes single-word vs multi-word lexicons & aspect terms at startup for O(N)
+ * word-bounded token matching (eliminating substring false-positives like 'typing' -> 'pin')
+ * and caches recent evaluations in a bounded LRU map.
  */
 
 const POSITIVE_LEXICON = [
@@ -156,21 +160,21 @@ const ASPECT_PATTERNS = [
   {
     aspect: 'performance',
     keywords: [
-      'performance', 'speed', 'fast', 'slow', 'fps', 'render', 'benchmark', 'cpu', 'gpu', 'ram', 'multitask', 'snappy', 'lag',
-      'hiệu năng', 'tốc độ', 'nhanh', 'chậm', 'mượt', 'xử lý', 'cấu hình', 'render', 'chiến game',
+      'performance', 'speed', 'fast', 'slow', 'fps', 'render', 'benchmark', 'cpu', 'gpu', 'ram', 'ssd', 'nvme', 'multitask', 'snappy', 'lag',
+      'hiệu năng', 'tốc độ', 'nhanh', 'chậm', 'mượt', 'xử lý', 'cấu hình', 'chiến game',
     ],
   },
   {
     aspect: 'thermals',
     keywords: [
-      'thermal', 'thermals', 'temperature', 'temp', 'cool', 'cooling', 'hot', 'overheat', 'fan', 'quiet', 'silent', 'noisy', 'airflow',
+      'thermal', 'thermals', 'temperature', 'temp', 'cool', 'cooling', 'hot', 'overheat', 'overheating', 'fan', 'fans', 'quiet', 'silent', 'noisy', 'airflow',
       'nhiệt độ', 'tản nhiệt', 'mát', 'nóng', 'quạt', 'êm', 'ồn',
     ],
   },
   {
     aspect: 'display',
     keywords: [
-      'screen', 'display', 'panel', 'oled', 'ips', 'color', 'brightness', 'hdr', 'refresh', 'hz', 'resolution', '4k', 'pixel', 'crisp',
+      'screen', 'display', 'panel', 'oled', 'ips', 'color', 'brightness', 'hdr', 'refresh', 'hz', 'resolution', '4k', '5k', 'pixel', 'crisp',
       'màn hình', 'hiển thị', 'màu sắc', 'độ sáng', 'sắc nét', 'tần số quét', 'hở sáng',
     ],
   },
@@ -197,6 +201,59 @@ const ASPECT_PATTERNS = [
   },
 ];
 
+// Pre-index single-word vs multi-word lexicon entries once at module load
+const SINGLE_WORD_LEXICON = new Map();
+const MULTI_WORD_LEXICON = [];
+
+for (const entry of POSITIVE_LEXICON) {
+  if (entry.term.includes(' ')) {
+    MULTI_WORD_LEXICON.push({ ...entry, isPositive: true });
+  } else {
+    SINGLE_WORD_LEXICON.set(entry.term, { ...entry, isPositive: true });
+  }
+}
+for (const entry of NEGATIVE_LEXICON) {
+  if (entry.term.includes(' ')) {
+    MULTI_WORD_LEXICON.push({ ...entry, isPositive: false });
+  } else {
+    SINGLE_WORD_LEXICON.set(entry.term, { ...entry, isPositive: false });
+  }
+}
+
+// Pre-index single-word Set vs word-bounded phrase list for each hardware aspect
+const COMPILED_ASPECTS = ASPECT_PATTERNS.map((group) => {
+  const singleWords = new Set();
+  const boundedPhrases = [];
+  for (const kw of group.keywords) {
+    if (kw.includes(' ')) {
+      boundedPhrases.push(` ${kw} `);
+    } else {
+      singleWords.add(kw);
+    }
+  }
+  return {
+    aspect: group.aspect,
+    singleWords,
+    boundedPhrases,
+  };
+});
+
+// Bounded LRU cache for repeated sentiment lookups
+const SENTIMENT_LRU_CACHE = new Map();
+const MAX_SENTIMENT_CACHE_ENTRIES = 1000;
+
+function cloneSentimentResult(res) {
+  return {
+    label: res.label,
+    score: res.score,
+    confidence: res.confidence,
+    aspects: [...res.aspects],
+    positiveTokens: [...res.positiveTokens],
+    negativeTokens: [...res.negativeTokens],
+    wordCount: res.wordCount,
+  };
+}
+
 function normalizeText(text = '') {
   return String(text || '')
     .toLowerCase()
@@ -206,59 +263,90 @@ function normalizeText(text = '') {
 }
 
 function analyzeReviewSentiment(comment = '', rating = null) {
-  const normalized = normalizeText(comment);
+  const rawComment = typeof comment === 'string' ? comment : String(comment || '');
+  const hasValidRating = typeof rating === 'number' && rating >= 1 && rating <= 5;
+  const cacheKey = `${hasValidRating ? rating : 'n'}:${rawComment}`;
+
+  const cached = SENTIMENT_LRU_CACHE.get(cacheKey);
+  if (cached) {
+    // Refresh LRU recency without re-running Unicode regex normalization
+    SENTIMENT_LRU_CACHE.delete(cacheKey);
+    SENTIMENT_LRU_CACHE.set(cacheKey, cached);
+    return cloneSentimentResult(cached);
+  }
+
+  const normalized = normalizeText(rawComment);
+
   const words = normalized ? normalized.split(' ') : [];
+  const wordSet = new Set(words);
 
   let lexScore = 0;
   let matchCount = 0;
   const positiveTokens = [];
   const negativeTokens = [];
 
-  if (normalized) {
-    // Check phrase & word matches
-    const checkList = (lexicon, isPositive) => {
-      for (const entry of lexicon) {
-        const { term, weight } = entry;
-        const idx = normalized.indexOf(term);
-        if (idx === -1) continue;
+  const applyLexiconHit = (term, weight, isPositive, prevWord, prevPrevWord) => {
+    const isNegated = NEGATION_WORDS.has(prevWord) || NEGATION_WORDS.has(prevPrevWord);
+    if (isNegated) {
+      const invertedWeight = isPositive ? -Math.abs(weight) * 0.85 : Math.abs(weight) * 0.65;
+      lexScore += invertedWeight;
+      matchCount += 1;
+      const tokenLabel = `${NEGATION_WORDS.has(prevWord) ? prevWord : prevPrevWord} ${term}`.trim();
+      if (invertedWeight > 0) {
+        positiveTokens.push(tokenLabel);
+      } else {
+        negativeTokens.push(tokenLabel);
+      }
+    } else {
+      lexScore += weight;
+      matchCount += 1;
+      if (isPositive) {
+        positiveTokens.push(term);
+      } else {
+        negativeTokens.push(term);
+      }
+    }
+  };
 
-        // Ensure word boundary around term
-        const beforeChar = idx > 0 ? normalized[idx - 1] : ' ';
-        const afterIdx = idx + term.length;
-        const afterChar = afterIdx < normalized.length ? normalized[afterIdx] : ' ';
-        if (beforeChar !== ' ' || afterChar !== ' ') continue;
+  if (words.length > 0) {
+    // 1. O(N) single-word lexicon scan with O(1) Map lookup (deduplicated per unique matched term)
+    const seenSingleTerms = new Set();
+    for (let i = 0; i < words.length; i += 1) {
+      const w = words[i];
+      if (seenSingleTerms.has(w)) continue;
+      const entry = SINGLE_WORD_LEXICON.get(w);
+      if (!entry) continue;
+      seenSingleTerms.add(w);
+      const prevWord = i >= 1 ? words[i - 1] : '';
+      const prevPrevWord = i >= 2 ? words[i - 2] : '';
+      applyLexiconHit(entry.term, entry.weight, entry.isPositive, prevWord, prevPrevWord);
+    }
 
-        // Check preceding 1-2 words for negation (e.g. "không nóng", "not bad")
-        const prefixWords = normalized.slice(0, idx).trim().split(' ').filter(Boolean);
-        const prevWord = prefixWords[prefixWords.length - 1] || '';
-        const prevPrevWord = prefixWords[prefixWords.length - 2] || '';
-        const isNegated = NEGATION_WORDS.has(prevWord) || NEGATION_WORDS.has(prevPrevWord);
+    // 2. Compact multi-word phrase scan on word-padded normalized string
+    const padded = ` ${normalized} `;
+    for (let p = 0; p < MULTI_WORD_LEXICON.length; p += 1) {
+      const entry = MULTI_WORD_LEXICON[p];
+      const bounded = ` ${entry.term} `;
+      const paddedIdx = padded.indexOf(bounded);
+      if (paddedIdx === -1) continue;
 
-        if (isNegated) {
-          // Negating a negative word ("không nóng", "không lỗi", "not bad") makes it mildly positive
-          // Negating a positive word ("không tốt", "not great") makes it negative
-          const invertedWeight = isPositive ? -Math.abs(weight) * 0.85 : Math.abs(weight) * 0.65;
-          lexScore += invertedWeight;
-          matchCount += 1;
-          if (invertedWeight > 0) {
-            positiveTokens.push(`${prevWord} ${term}`.trim());
-          } else {
-            negativeTokens.push(`${prevWord} ${term}`.trim());
-          }
+      const prefix = normalized.slice(0, paddedIdx).trim();
+      let prevWord = '';
+      let prevPrevWord = '';
+      if (prefix) {
+        const lastSpace = prefix.lastIndexOf(' ');
+        if (lastSpace === -1) {
+          prevWord = prefix;
         } else {
-          lexScore += weight;
-          matchCount += 1;
-          if (isPositive) {
-            positiveTokens.push(term);
-          } else {
-            negativeTokens.push(term);
-          }
+          prevWord = prefix.slice(lastSpace + 1);
+          const beforeLast = prefix.slice(0, lastSpace);
+          const secondLastSpace = beforeLast.lastIndexOf(' ');
+          prevPrevWord =
+            secondLastSpace === -1 ? beforeLast : beforeLast.slice(secondLastSpace + 1);
         }
       }
-    };
-
-    checkList(POSITIVE_LEXICON, true);
-    checkList(NEGATIVE_LEXICON, false);
+      applyLexiconHit(entry.term, entry.weight, entry.isPositive, prevWord, prevPrevWord);
+    }
   }
 
   // Normalize text score to [-1, 1]
@@ -268,12 +356,10 @@ function analyzeReviewSentiment(comment = '', rating = null) {
   }
 
   // Factor in star rating if provided (1..5 -> -1..+1)
-  const hasValidRating = typeof rating === 'number' && rating >= 1 && rating <= 5;
   const ratingScore = hasValidRating ? (rating - 3) / 2 : null;
 
   let finalScore = textScore;
   if (hasValidRating && normalized.length > 0) {
-    // If text had explicit sentiment matches, blend 65% text + 35% rating; otherwise rely on rating
     finalScore = matchCount > 0 ? textScore * 0.65 + ratingScore * 0.35 : ratingScore;
   } else if (hasValidRating) {
     finalScore = ratingScore;
@@ -288,11 +374,28 @@ function analyzeReviewSentiment(comment = '', rating = null) {
     label = 'NEGATIVE';
   }
 
-  // Detect mentioned hardware aspects
+  // Detect mentioned hardware aspects strictly along word boundaries
   const aspects = [];
-  if (normalized) {
-    for (const group of ASPECT_PATTERNS) {
-      if (group.keywords.some((kw) => normalized.includes(kw))) {
+  if (words.length > 0) {
+    const padded = ` ${normalized} `;
+    for (let i = 0; i < COMPILED_ASPECTS.length; i += 1) {
+      const group = COMPILED_ASPECTS[i];
+      let matched = false;
+      for (const w of wordSet) {
+        if (group.singleWords.has(w)) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        for (let k = 0; k < group.boundedPhrases.length; k += 1) {
+          if (padded.includes(group.boundedPhrases[k])) {
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (matched) {
         aspects.push(group.aspect);
       }
     }
@@ -308,7 +411,7 @@ function analyzeReviewSentiment(comment = '', rating = null) {
     ).toFixed(2)
   );
 
-  return {
+  const result = {
     label,
     score: finalScore,
     confidence,
@@ -317,6 +420,16 @@ function analyzeReviewSentiment(comment = '', rating = null) {
     negativeTokens: negativeTokens.slice(0, 5),
     wordCount: words.length,
   };
+
+  if (SENTIMENT_LRU_CACHE.size >= MAX_SENTIMENT_CACHE_ENTRIES) {
+    const oldestKey = SENTIMENT_LRU_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      SENTIMENT_LRU_CACHE.delete(oldestKey);
+    }
+  }
+  SENTIMENT_LRU_CACHE.set(cacheKey, result);
+
+  return cloneSentimentResult(result);
 }
 
 function enrichReviewWithSentiment(review) {

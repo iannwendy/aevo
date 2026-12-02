@@ -1,0 +1,38 @@
+# Official Elasticsearch 8 Single-Node Override for AEVO E-Commerce
+# Swaps the lightweight embedded AEVO search node for the official Elastic 8.15.0 image
+# configured with bounded JVM memory (256MB-512MB) and standard Query DSL / NDJSON _bulk.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.elasticsearch.yml up -d
+
+services:
+  api:
+    environment:
+      - ELASTICSEARCH_PROTOCOL=official
+
+  product-service:
+    environment:
+      - ELASTICSEARCH_PROTOCOL=official
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    pull_policy: missing
+    ports:
+      - "9200:9200"
+    environment: !override
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms256m -Xmx512m
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    depends_on: !override []
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  es_data:

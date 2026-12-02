@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import SiteHeader from '../../../components/SiteHeader';
 import SiteFooter from '../../../components/SiteFooter';
 import CatalogClient from '../../../components/product/CatalogClient';
+import { ssrFetchJson } from '../../../lib/ssr-fetch';
 import {
   LOCALE_COOKIE_NAME,
   normalizeLocale,
@@ -13,18 +14,6 @@ import {
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || process.env.CLIENT_URL || 'http://localhost:3000';
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-
-async function fetchJsonSafe(path) {
-  try {
-    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
 
 export async function generateMetadata({ searchParams = {} }) {
   const cookieStore = cookies();
@@ -82,12 +71,9 @@ export default async function ProductsCatalogPage({ searchParams = {} }) {
   if (!qs.has('limit')) {
     qs.set('limit', '12');
   }
+  qs.set('includeMeta', '1');
 
-  const [productsData, categoriesData, filterMetaData] = await Promise.all([
-    fetchJsonSafe(`/api/products?${qs.toString()}`),
-    fetchJsonSafe('/api/categories'),
-    fetchJsonSafe('/api/products/filters'),
-  ]);
+  const productsData = await ssrFetchJson(`/api/products?${qs.toString()}`);
 
   const initialData = {
     products: productsData?.products || [],
@@ -97,8 +83,8 @@ export default async function ProductsCatalogPage({ searchParams = {} }) {
       total: productsData?.products?.length || 0,
       totalPages: 1,
     },
-    categories: Array.isArray(categoriesData) ? categoriesData : [],
-    filterMeta: filterMetaData || null,
+    categories: Array.isArray(productsData?.categories) ? productsData.categories : [],
+    filterMeta: productsData?.filterMeta || null,
   };
 
   const jsonLd = [

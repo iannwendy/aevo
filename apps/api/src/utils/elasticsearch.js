@@ -1,14 +1,21 @@
 /**
  * AEVO Elasticsearch Integration & Inverted-Index BM25 Search Engine
- * Supports both remote Elasticsearch HTTP cluster (ELASTICSEARCH_URL, default http://localhost:9200)
- * and synchronized in-memory BM25 inverted index for sub-millisecond search, fuzzy typo tolerance,
- * multi-field relevance boosting, facet aggregations, and real PostgreSQL vs Elasticsearch benchmarks.
+ * Supports:
+ * 1. Official Elasticsearch 8.x REST clusters (Query DSL + NDJSON _bulk + auth headers)
+ * 2. Lightweight AEVO Search Node (`SERVICE_ROLE=elasticsearch`)
+ * 3. Embedded in-memory BM25 inverted index with O(1) Edge-N-Gram prefix index,
+ *    character-bigram fuzzy candidate filtering, O(1) incremental doc length tracking,
+ *    and automatic stale token pruning on update/delete.
  */
 const crypto = require('crypto');
 const prisma = require('./prisma');
+const { invalidateSearchCache } = require('./redis');
 
-const ELASTICSEARCH_URL = process.env.ELASTICSEARCH_URL || 'http://localhost:9200';
+const ELASTICSEARCH_URL = (process.env.ELASTICSEARCH_URL || 'http://localhost:9200').replace(/\/+$/, '');
 const ES_INDEX_NAME = process.env.ELASTICSEARCH_INDEX || 'aevo_products';
+const ELASTICSEARCH_PROTOCOL = (process.env.ELASTICSEARCH_PROTOCOL || 'auto').toLowerCase();
+const MAX_PREFIX_INDEX_LEN = 10;
+
 const INTERNAL_SYNC_TOKEN = crypto
   .createHmac('sha256', process.env.JWT_SECRET || 'aevo-es-sync-secret')
   .update('aevo-es-internal-write-v1')
@@ -24,8 +31,242 @@ function verifyInternalSyncToken(candidate) {
   );
 }
 
+function getEsAuthHeaders() {
+  const headers = {};
+  if (process.env.ELASTICSEARCH_API_KEY) {
+    headers.Authorization = `ApiKey ${process.env.ELASTICSEARCH_API_KEY}`;
+  } else if (process.env.ELASTICSEARCH_USERNAME && process.env.ELASTICSEARCH_PASSWORD) {
+    const encoded = Buffer.from(
+      `${process.env.ELASTICSEARCH_USERNAME}:${process.env.ELASTICSEARCH_PASSWORD}`,
+      'utf8'
+    ).toString('base64');
+    headers.Authorization = `Basic ${encoded}`;
+  }
+  return headers;
+}
+
 // =============================================================================
-// Inverted Index + BM25 + Fuzzy Matching Engine (shared by ES node & fallback)
+// Official Elasticsearch 8 Query DSL & NDJSON _bulk Helpers
+// =============================================================================
+function buildElastic8NdjsonBulkPayload(indexName = ES_INDEX_NAME, docs = []) {
+  if (!Array.isArray(docs) || docs.length === 0) return '';
+  const lines = [];
+  for (const doc of docs) {
+    if (!doc || !doc.id) continue;
+    lines.push(JSON.stringify({ index: { _index: indexName, _id: String(doc.id) } }));
+    lines.push(JSON.stringify(doc));
+  }
+  return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+}
+
+function buildElastic8QueryDsl(params = {}) {
+  const {
+    q = '',
+    search = '',
+    category,
+    brand,
+    minPrice,
+    maxPrice,
+    minRating,
+    tag,
+    inStock,
+    isNewArrival,
+    isBestSeller,
+    sort = 'relevance',
+    page = 1,
+    limit = 12,
+    fuzzy = true,
+  } = params;
+
+  const rawQuery = String(q || search || '').trim();
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 12));
+  const from = (pageNum - 1) * limitNum;
+
+  const must = [];
+  if (rawQuery) {
+    must.push({
+      multi_match: {
+        query: rawQuery,
+        fields: ['name^4', 'brand^3.5', 'tags.name^2.5', 'category^2', 'variants.name^2', 'description^1'],
+        type: 'best_fields',
+        fuzziness: fuzzy !== false && fuzzy !== 'false' ? 'AUTO' : '0',
+      },
+    });
+  } else {
+    must.push({ match_all: {} });
+  }
+
+  const filter = [{ term: { isActive: true } }];
+
+  if (category) {
+    const cats = String(category)
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (cats.length > 0) {
+      filter.push({
+        bool: {
+          should: [
+            { terms: { 'categorySlug.keyword': cats } },
+            { terms: { 'categoryId.keyword': cats } },
+            { terms: { categorySlug: cats.map((c) => c.toLowerCase()) } },
+          ],
+          minimum_should_match: 1,
+        },
+      });
+    }
+  }
+
+  if (brand) {
+    const brands = String(brand)
+      .split(',')
+      .map((b) => b.trim())
+      .filter(Boolean);
+    if (brands.length > 0) {
+      filter.push({
+        bool: {
+          should: [
+            { terms: { 'brand.keyword': brands } },
+            { terms: { brand: brands.map((b) => b.toLowerCase()) } },
+          ],
+          minimum_should_match: 1,
+        },
+      });
+    }
+  }
+
+  const parsedMinPrice =
+    minPrice !== undefined && minPrice !== '' && minPrice !== null ? Number(minPrice) : null;
+  const parsedMaxPrice =
+    maxPrice !== undefined && maxPrice !== '' && maxPrice !== null ? Number(maxPrice) : null;
+  if (
+    (parsedMinPrice !== null && !Number.isNaN(parsedMinPrice)) ||
+    (parsedMaxPrice !== null && !Number.isNaN(parsedMaxPrice))
+  ) {
+    const range = {};
+    if (parsedMinPrice !== null && !Number.isNaN(parsedMinPrice)) range.gte = parsedMinPrice;
+    if (parsedMaxPrice !== null && !Number.isNaN(parsedMaxPrice)) range.lte = parsedMaxPrice;
+    filter.push({ range: { minPrice: range } });
+  }
+
+  const parsedMinRating =
+    minRating !== undefined && minRating !== '' && minRating !== null ? Number(minRating) : null;
+  if (parsedMinRating !== null && !Number.isNaN(parsedMinRating)) {
+    filter.push({ range: { averageRating: { gte: parsedMinRating } } });
+  }
+
+  if (tag) {
+    const tags = String(tag)
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    if (tags.length > 0) {
+      filter.push({ terms: { 'tags.slug': tags } });
+    }
+  }
+
+  if (inStock === 'true' || inStock === '1' || inStock === true) {
+    filter.push({ term: { inStock: true } });
+  }
+  if (isNewArrival === 'true' || isNewArrival === '1' || isNewArrival === true) {
+    filter.push({ term: { isNewArrival: true } });
+  }
+  if (isBestSeller === 'true' || isBestSeller === '1' || isBestSeller === true) {
+    filter.push({ term: { isBestSeller: true } });
+  }
+
+  const effectiveSort = sort === 'relevance' && !rawQuery ? 'newest' : sort;
+  let sortClause;
+  switch (effectiveSort) {
+    case 'price_asc':
+      sortClause = [{ minPrice: 'asc' }];
+      break;
+    case 'price_desc':
+      sortClause = [{ minPrice: 'desc' }];
+      break;
+    case 'name_asc':
+      sortClause = [{ 'name.keyword': 'asc' }];
+      break;
+    case 'name_desc':
+      sortClause = [{ 'name.keyword': 'desc' }];
+      break;
+    case 'best-selling':
+      sortClause = [{ isBestSeller: 'desc' }, { _score: 'desc' }];
+      break;
+    case 'newest':
+      sortClause = [{ createdAt: 'desc' }];
+      break;
+    case 'relevance':
+    default:
+      sortClause = [{ _score: 'desc' }];
+      break;
+  }
+
+  return {
+    from,
+    size: limitNum,
+    query: {
+      bool: {
+        must,
+        filter,
+      },
+    },
+    sort: sortClause,
+    aggs: {
+      brands: { terms: { field: 'brand.keyword', size: 50 } },
+      categories: { terms: { field: 'categorySlug.keyword', size: 30 } },
+      price_stats: { stats: { field: 'minPrice' } },
+    },
+  };
+}
+
+function mapElastic8SearchResponse(esData, params = {}) {
+  const pageNum = Math.max(1, parseInt(params.page, 10) || 1);
+  const limitNum = Math.max(1, Math.min(500, parseInt(params.limit, 10) || 12));
+  const rawTotal = esData?.hits?.total;
+  const total = typeof rawTotal === 'number' ? rawTotal : Number(rawTotal?.value || 0);
+  const hits = Array.isArray(esData?.hits?.hits) ? esData.hits.hits : [];
+
+  const products = hits.map((h) => ({
+    ...(h._source || {}),
+    id: h._source?.id || h._id,
+    _score: Number((h._score || 0).toFixed(4)),
+    _matchedTerms: [],
+  }));
+
+  const brandBuckets = esData?.aggregations?.brands?.buckets || [];
+  const catBuckets = esData?.aggregations?.categories?.buckets || [];
+  const priceStats = esData?.aggregations?.price_stats || {};
+
+  return {
+    engine: 'elasticsearch',
+    index: ES_INDEX_NAME,
+    tookMs: Number(esData?.took ?? 0),
+    timedOut: Boolean(esData?.timed_out),
+    totalHits: total,
+    maxScore: Number((esData?.hits?.max_score || products[0]?._score || 0).toFixed(4)),
+    fuzzyCorrections: [],
+    products,
+    pagination: {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limitNum)),
+    },
+    aggregations: {
+      brands: brandBuckets.map((b) => ({ key: b.key, doc_count: b.doc_count })),
+      categories: catBuckets.map((c) => ({ key: c.key, doc_count: c.doc_count })),
+      priceStats: {
+        min: Number.isFinite(priceStats.min) ? priceStats.min : 0,
+        max: Number.isFinite(priceStats.max) ? priceStats.max : 0,
+      },
+    },
+  };
+}
+
+// =============================================================================
+// Inverted Index + BM25 + O(1) Prefix + Bigram Fuzzy Matching Engine
 // =============================================================================
 class InvertedSearchIndex {
   constructor(indexName = ES_INDEX_NAME) {
@@ -33,6 +274,9 @@ class InvertedSearchIndex {
     this.documents = new Map(); // id -> doc
     this.invertedIndex = new Map(); // token -> Set<docId>
     this.tokenVocab = new Set();
+    this.prefixIndex = new Map(); // prefix (2..10 chars) -> Set<token>
+    this.bigramIndex = new Map(); // 2-char ngram -> Set<token>
+    this.totalDocLength = 0;
     this.avgDocLength = 1;
     this.lastIndexedAt = null;
   }
@@ -48,33 +292,126 @@ class InvertedSearchIndex {
       .filter((t) => t.length >= 2);
   }
 
-  static levenshtein(a, b) {
+  /**
+   * Bounded 1D-row Levenshtein distance with early exit when row minimum > maxDist.
+   * Zero 2D matrix allocations per comparison.
+   */
+  static levenshtein(a, b, maxDist = 2) {
     if (a === b) return 0;
-    if (Math.abs(a.length - b.length) > 2) return 3;
-    const matrix = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-    for (let j = 1; j <= b.length; j += 1) matrix[0][j] = j;
-    for (let i = 1; i <= a.length; i += 1) {
-      for (let j = 1; j <= b.length; j += 1) {
-        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-        matrix[i][j] = Math.min(
-          matrix[i - 1][j] + 1,
-          matrix[i][j - 1] + 1,
-          matrix[i - 1][j - 1] + cost
-        );
+    const lenA = a.length;
+    const lenB = b.length;
+    if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
+    if (lenA === 0) return lenB;
+    if (lenB === 0) return lenA;
+
+    let prev = new Int32Array(lenB + 1);
+    let curr = new Int32Array(lenB + 1);
+    for (let j = 0; j <= lenB; j += 1) prev[j] = j;
+
+    for (let i = 1; i <= lenA; i += 1) {
+      curr[0] = i;
+      let rowMin = i;
+      const charA = a.charCodeAt(i - 1);
+      for (let j = 1; j <= lenB; j += 1) {
+        const cost = charA === b.charCodeAt(j - 1) ? 0 : 1;
+        const del = prev[j] + 1;
+        const ins = curr[j - 1] + 1;
+        const sub = prev[j - 1] + cost;
+        const val = del < ins ? (del < sub ? del : sub) : ins < sub ? ins : sub;
+        curr[j] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxDist) return maxDist + 1;
+      const tmp = prev;
+      prev = curr;
+      curr = tmp;
+    }
+
+    return prev[lenB];
+  }
+
+  _addTokenToAuxIndexes(tok) {
+    if (this.tokenVocab.has(tok)) return;
+    this.tokenVocab.add(tok);
+
+    const maxPref = Math.min(tok.length, MAX_PREFIX_INDEX_LEN);
+    for (let len = 2; len <= maxPref; len += 1) {
+      const pref = tok.slice(0, len);
+      let bucket = this.prefixIndex.get(pref);
+      if (!bucket) {
+        bucket = new Set();
+        this.prefixIndex.set(pref, bucket);
+      }
+      bucket.add(tok);
+    }
+
+    for (let i = 0; i < tok.length - 1; i += 1) {
+      const bg = tok.slice(i, i + 2);
+      let bucket = this.bigramIndex.get(bg);
+      if (!bucket) {
+        bucket = new Set();
+        this.bigramIndex.set(bg, bucket);
+      }
+      bucket.add(tok);
+    }
+  }
+
+  _removeTokenFromAuxIndexes(tok) {
+    if (!this.tokenVocab.delete(tok)) return;
+
+    const maxPref = Math.min(tok.length, MAX_PREFIX_INDEX_LEN);
+    for (let len = 2; len <= maxPref; len += 1) {
+      const pref = tok.slice(0, len);
+      const bucket = this.prefixIndex.get(pref);
+      if (bucket) {
+        bucket.delete(tok);
+        if (bucket.size === 0) this.prefixIndex.delete(pref);
       }
     }
-    return matrix[a.length][b.length];
+
+    for (let i = 0; i < tok.length - 1; i += 1) {
+      const bg = tok.slice(i, i + 2);
+      const bucket = this.bigramIndex.get(bg);
+      if (bucket) {
+        bucket.delete(tok);
+        if (bucket.size === 0) this.bigramIndex.delete(bg);
+      }
+    }
+  }
+
+  _unlinkDocumentTokens(docId, existingDoc) {
+    if (!existingDoc || !(existingDoc._termFreq instanceof Map)) return;
+    for (const tok of existingDoc._termFreq.keys()) {
+      const posting = this.invertedIndex.get(tok);
+      if (!posting) continue;
+      posting.delete(docId);
+      if (posting.size === 0) {
+        this.invertedIndex.delete(tok);
+        this._removeTokenFromAuxIndexes(tok);
+      }
+    }
   }
 
   clear() {
     this.documents.clear();
     this.invertedIndex.clear();
     this.tokenVocab.clear();
+    this.prefixIndex.clear();
+    this.bigramIndex.clear();
+    this.totalDocLength = 0;
     this.avgDocLength = 1;
   }
 
   indexDocument(id, rawDoc) {
     const docId = String(id || rawDoc.id);
+
+    // Cleanly unlink previous postings if replacing an existing document (prevents ghost matches)
+    const existing = this.documents.get(docId);
+    if (existing) {
+      this._unlinkDocumentTokens(docId, existing);
+      this.totalDocLength = Math.max(0, this.totalDocLength - (existing._docLength || 1));
+    }
+
     const nameTokens = InvertedSearchIndex.tokenize(rawDoc.name);
     const brandTokens = InvertedSearchIndex.tokenize(rawDoc.brand);
     const categoryTokens = InvertedSearchIndex.tokenize(
@@ -95,11 +432,11 @@ class InvertedSearchIndex {
     const addWeighted = (tokens, weight) => {
       for (const tok of tokens) {
         termFreq.set(tok, (termFreq.get(tok) || 0) + weight);
-        this.tokenVocab.add(tok);
         let posting = this.invertedIndex.get(tok);
         if (!posting) {
           posting = new Set();
           this.invertedIndex.set(tok, posting);
+          this._addTokenToAuxIndexes(tok);
         }
         posting.add(docId);
       }
@@ -112,38 +449,42 @@ class InvertedSearchIndex {
     addWeighted(variantTokens, 2.0);
     addWeighted(descTokens, 1.0);
 
-    const docLength =
+    const docLength = Math.max(
+      1,
       nameTokens.length * 4 +
-      brandTokens.length * 3 +
-      tagTokens.length * 2 +
-      categoryTokens.length * 2 +
-      descTokens.length;
+        brandTokens.length * 3 +
+        tagTokens.length * 2 +
+        categoryTokens.length * 2 +
+        descTokens.length
+    );
 
     this.documents.set(docId, {
       ...rawDoc,
       id: docId,
       _termFreq: termFreq,
-      _docLength: Math.max(1, docLength),
+      _docLength: docLength,
       _searchableText: `${rawDoc.name || ''} ${rawDoc.brand || ''} ${
         rawDoc.category || ''
       } ${tagStrings.join(' ')} ${rawDoc.description || ''}`.toLowerCase(),
     });
 
-    this._recomputeAvgLength();
+    this.totalDocLength += docLength;
+    this.avgDocLength = this.totalDocLength / Math.max(1, this.documents.size);
     this.lastIndexedAt = new Date().toISOString();
     return docId;
   }
 
   removeDocument(id) {
     const docId = String(id);
-    const removed = this.documents.delete(docId);
-    if (removed) {
-      for (const posting of this.invertedIndex.values()) {
-        posting.delete(docId);
-      }
-      this._recomputeAvgLength();
-    }
-    return removed;
+    const existing = this.documents.get(docId);
+    if (!existing) return false;
+
+    this.documents.delete(docId);
+    this._unlinkDocumentTokens(docId, existing);
+    this.totalDocLength = Math.max(0, this.totalDocLength - (existing._docLength || 1));
+    this.avgDocLength =
+      this.documents.size === 0 ? 1 : this.totalDocLength / this.documents.size;
+    return true;
   }
 
   bulkIndex(docs = []) {
@@ -155,39 +496,43 @@ class InvertedSearchIndex {
     return { indexed: docs.length, total: this.documents.size };
   }
 
-  _recomputeAvgLength() {
-    if (this.documents.size === 0) {
-      this.avgDocLength = 1;
-      return;
-    }
-    let sum = 0;
-    for (const d of this.documents.values()) {
-      sum += d._docLength || 1;
-    }
-    this.avgDocLength = sum / this.documents.size;
-  }
-
   _expandQueryToken(qToken, enableFuzzy = true) {
     const matches = [];
     if (this.invertedIndex.has(qToken)) {
       matches.push({ token: qToken, boost: 1.0, matchType: 'exact' });
     }
 
-    // Prefix / edge-ngram match (for tokens >= 2 chars)
+    // O(1) Edge-N-Gram Prefix lookup (replaces O(V) linear vocabulary scan)
     if (qToken.length >= 2) {
-      for (const vocabToken of this.tokenVocab) {
-        if (vocabToken !== qToken && vocabToken.startsWith(qToken)) {
-          matches.push({ token: vocabToken, boost: 0.85, matchType: 'prefix' });
+      const prefKey =
+        qToken.length <= MAX_PREFIX_INDEX_LEN ? qToken : qToken.slice(0, MAX_PREFIX_INDEX_LEN);
+      const bucket = this.prefixIndex.get(prefKey);
+      if (bucket) {
+        const needsFullPrefixCheck = qToken.length > MAX_PREFIX_INDEX_LEN;
+        for (const vocabToken of bucket) {
+          if (vocabToken !== qToken && (!needsFullPrefixCheck || vocabToken.startsWith(qToken))) {
+            matches.push({ token: vocabToken, boost: 0.85, matchType: 'prefix' });
+          }
         }
       }
     }
 
-    // Fuzzy Levenshtein match (for typo tolerance on tokens >= 4 chars)
+    // Bigram-filtered Fuzzy Levenshtein (100% recall for L>=4 d<=1 & L>=7 d<=2)
     if (enableFuzzy && qToken.length >= 4 && matches.length === 0) {
       const maxDist = qToken.length >= 7 ? 2 : 1;
-      for (const vocabToken of this.tokenVocab) {
-        if (Math.abs(vocabToken.length - qToken.length) > maxDist) continue;
-        const dist = InvertedSearchIndex.levenshtein(qToken, vocabToken);
+      const candidates = new Set();
+      for (let i = 0; i < qToken.length - 1; i += 1) {
+        const bgBucket = this.bigramIndex.get(qToken.slice(i, i + 2));
+        if (!bgBucket) continue;
+        for (const tok of bgBucket) {
+          if (Math.abs(tok.length - qToken.length) <= maxDist) {
+            candidates.add(tok);
+          }
+        }
+      }
+
+      for (const vocabToken of candidates) {
+        const dist = InvertedSearchIndex.levenshtein(qToken, vocabToken, maxDist);
         if (dist > 0 && dist <= maxDist) {
           matches.push({
             token: vocabToken,
@@ -227,14 +572,13 @@ class InvertedSearchIndex {
     const k1 = 1.5;
     const b = 0.75;
 
-    // Candidate scoring via Inverted Index + BM25 + Query Coordination
-    const candidateScores = new Map(); // docId -> { score, matchedTerms, matchedQueryTokens }
+    const candidateScores = new Map();
     const correctedTokens = new Set();
 
     if (queryTokens.length > 0) {
       for (const qTok of queryTokens) {
         const expansions = this._expandQueryToken(qTok, fuzzy !== false && fuzzy !== 'false');
-        const perDocBestForToken = new Map(); // docId -> { bestBm25, bestExpToken }
+        const perDocBestForToken = new Map();
 
         for (const exp of expansions) {
           if (exp.matchType === 'fuzzy') correctedTokens.add(exp.token);
@@ -272,7 +616,6 @@ class InvertedSearchIndex {
         }
       }
 
-      // Bonus for query-term coordination and exact phrase match in name or brand
       const lowerPhrase = rawQuery.toLowerCase();
       for (const [docId, entry] of candidateScores.entries()) {
         const doc = this.documents.get(docId);
@@ -291,7 +634,6 @@ class InvertedSearchIndex {
         }
       }
     } else {
-      // Match-all query when no keyword is provided
       for (const docId of this.documents.keys()) {
         candidateScores.set(docId, {
           score: 1.0,
@@ -301,7 +643,6 @@ class InvertedSearchIndex {
       }
     }
 
-    // Apply structured boolean filters
     const catSlugs = category
       ? String(category)
           .split(',')
@@ -389,7 +730,6 @@ class InvertedSearchIndex {
         continue;
       }
 
-      // Update facet aggregations
       if (doc.brand) {
         brandAgg.set(doc.brand, (brandAgg.get(doc.brand) || 0) + 1);
       }
@@ -408,7 +748,6 @@ class InvertedSearchIndex {
       });
     }
 
-    // Sorting
     const effectiveSort = sort === 'relevance' && !rawQuery ? 'newest' : sort;
     filteredHits.sort((a, b) => {
       switch (effectiveSort) {
@@ -487,6 +826,25 @@ class InvertedSearchIndex {
 
 const localIndex = new InvertedSearchIndex(ES_INDEX_NAME);
 let esClusterReachable = false;
+let remoteProtocol =
+  ELASTICSEARCH_PROTOCOL === 'official'
+    ? 'elasticsearch-8'
+    : ELASTICSEARCH_PROTOCOL === 'aevo'
+    ? 'aevo-node'
+    : 'unknown';
+
+function detectProtocolFromResponse(res, bodyData = null) {
+  if (ELASTICSEARCH_PROTOCOL === 'official') return 'elasticsearch-8';
+  if (ELASTICSEARCH_PROTOCOL === 'aevo') return 'aevo-node';
+  const aevoHeader = res?.headers?.get?.('x-aevo-es-node');
+  if (aevoHeader) return 'aevo-node';
+  const elasticProduct = res?.headers?.get?.('x-elastic-product');
+  if (elasticProduct && /elasticsearch/i.test(elasticProduct)) {
+    return 'elasticsearch-8';
+  }
+  if (bodyData?.cluster_name === 'aevo-es-cluster') return 'aevo-node';
+  return 'elasticsearch-8';
+}
 
 function formatPrismaProductForIndex(p) {
   const ratings = (p.reviews || []).filter(
@@ -534,19 +892,23 @@ async function checkEsClusterHealth() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
     const res = await fetch(`${ELASTICSEARCH_URL}/_cluster/health`, {
+      headers: getEsAuthHeaders(),
       signal: controller.signal,
     });
     clearTimeout(timer);
     if (res.ok) {
       const data = await res.json();
       esClusterReachable = true;
+      remoteProtocol = detectProtocolFromResponse(res, data);
       return {
         connected: true,
+        protocol: remoteProtocol,
         url: ELASTICSEARCH_URL,
         index: ES_INDEX_NAME,
         clusterName: data.cluster_name || 'aevo-es-cluster',
         status: data.status || 'green',
         indexedCount: localIndex.documents.size,
+        vocabSize: localIndex.tokenVocab.size,
         lastIndexedAt: localIndex.lastIndexedAt,
       };
     }
@@ -557,11 +919,13 @@ async function checkEsClusterHealth() {
   return {
     connected: true,
     mode: 'embedded-inverted-index',
+    protocol: 'embedded-inverted-index',
     url: ELASTICSEARCH_URL,
     index: ES_INDEX_NAME,
     clusterName: 'aevo-es-local',
     status: 'green',
     indexedCount: localIndex.documents.size,
+    vocabSize: localIndex.tokenVocab.size,
     lastIndexedAt: localIndex.lastIndexedAt,
   };
 }
@@ -590,24 +954,60 @@ async function syncAllProductsToElasticsearch() {
   const formatted = products.map(formatPrismaProductForIndex);
   localIndex.clear();
   localIndex.bulkIndex(formatted);
+  await invalidateSearchCache().catch(() => {});
 
-  // Also push to remote Elasticsearch container if reachable
+  // Push to remote Elasticsearch cluster (Official ES 8 NDJSON _bulk or AEVO node _bulk_sync)
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_bulk_sync`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN,
-      },
-      body: JSON.stringify({ documents: formatted }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      esClusterReachable = true;
+
+    if (remoteProtocol === 'elasticsearch-8') {
+      const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
+      if (ndjson) {
+        const res = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-ndjson',
+            ...getEsAuthHeaders(),
+          },
+          body: ndjson,
+          signal: controller.signal,
+        });
+        if (res.ok) esClusterReachable = true;
+      }
+    } else {
+      const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_bulk_sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN,
+          ...getEsAuthHeaders(),
+        },
+        body: JSON.stringify({ documents: formatted }),
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        esClusterReachable = true;
+        remoteProtocol = detectProtocolFromResponse(res);
+      } else if (res.headers.get('x-elastic-product')) {
+        // Remote turned out to be Official ES 8 -> automatically switch protocol and send NDJSON _bulk
+        remoteProtocol = 'elasticsearch-8';
+        const ndjson = buildElastic8NdjsonBulkPayload(ES_INDEX_NAME, formatted);
+        if (ndjson) {
+          const bulkRes = await fetch(`${ELASTICSEARCH_URL}/_bulk?refresh=true`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-ndjson',
+              ...getEsAuthHeaders(),
+            },
+            body: ndjson,
+            signal: controller.signal,
+          });
+          if (bulkRes.ok) esClusterReachable = true;
+        }
+      }
     }
+    clearTimeout(timer);
   } catch {
     // Local index is already populated
   }
@@ -632,22 +1032,31 @@ async function syncSingleProductToElasticsearch(productId) {
       },
     });
 
+    const authHeaders = {
+      ...getEsAuthHeaders(),
+      ...(remoteProtocol !== 'elasticsearch-8'
+        ? { 'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN }
+        : {}),
+    };
+
     if (!p || !p.isActive) {
       localIndex.removeDocument(productId);
+      invalidateSearchCache().catch(() => {});
       fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_doc/${productId}`, {
         method: 'DELETE',
-        headers: { 'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN },
+        headers: authHeaders,
       }).catch(() => {});
       return { action: 'removed', productId };
     }
 
     const doc = formatPrismaProductForIndex(p);
     localIndex.indexDocument(productId, doc);
+    invalidateSearchCache().catch(() => {});
     fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_doc/${productId}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'X-Internal-Sync-Token': INTERNAL_SYNC_TOKEN,
+        ...authHeaders,
       },
       body: JSON.stringify(doc),
     }).catch(() => {});
@@ -666,20 +1075,28 @@ async function ensureIndexWarm() {
 async function searchProductsWithElasticsearch(queryParams = {}) {
   await ensureIndexWarm();
 
-  // Try remote ES service container first if reachable
   if (esClusterReachable) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1200);
+      const isOfficialEs8 = remoteProtocol === 'elasticsearch-8';
+      const payload = isOfficialEs8 ? buildElastic8QueryDsl(queryParams) : queryParams;
+
       const res = await fetch(`${ELASTICSEARCH_URL}/${ES_INDEX_NAME}/_search`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(queryParams),
+        headers: {
+          'Content-Type': 'application/json',
+          ...getEsAuthHeaders(),
+        },
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
+        if (isOfficialEs8 && data?.hits) {
+          return mapElastic8SearchResponse(data, queryParams);
+        }
         if (data && Array.isArray(data.products) && data.products.length > 0) {
           return data;
         }
@@ -723,7 +1140,6 @@ async function runSearchBenchmark({ queries, iterations = 8 } = {}) {
     let pgHits = 0;
 
     for (let i = 0; i < safeIterations; i += 1) {
-      // 1. Elasticsearch Inverted Index Search
       const esStart = process.hrtime.bigint();
       const esRes = localIndex.search({ q, limit: 12 });
       const esElapsed = Number(process.hrtime.bigint() - esStart) / 1e6;
@@ -731,7 +1147,6 @@ async function runSearchBenchmark({ queries, iterations = 8 } = {}) {
       qEsSum += esElapsed;
       esHits = esRes.totalHits;
 
-      // 2. PostgreSQL ILIKE Full Scan Search
       const pgStart = process.hrtime.bigint();
       const pgRows = await prisma.product.findMany({
         where: {
@@ -790,7 +1205,7 @@ async function runSearchBenchmark({ queries, iterations = 8 } = {}) {
     totalRuns: testQueries.length * safeIterations,
     elasticsearch: {
       ...esStats,
-      relevanceScoring: 'BM25 + Multi-Field Boosting',
+      relevanceScoring: 'BM25 + Multi-Field Boosting (Prefix & Bigram Indexed)',
       fuzzyTypoTolerance: true,
     },
     postgresql: {
@@ -809,6 +1224,9 @@ module.exports = {
   ES_INDEX_NAME,
   INTERNAL_SYNC_TOKEN,
   verifyInternalSyncToken,
+  buildElastic8NdjsonBulkPayload,
+  buildElastic8QueryDsl,
+  mapElastic8SearchResponse,
   InvertedSearchIndex,
   localIndex,
   ensureIndexWarm,

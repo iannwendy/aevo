@@ -201,6 +201,36 @@ async function invalidateCacheKeys(keys = []) {
   }
 }
 
+async function invalidateCacheByPrefix(prefix) {
+  if (!prefix) return;
+  const fullPrefix = `aevo:cache:${prefix}`;
+  for (const key of memoryStore.keys()) {
+    if (key.startsWith(fullPrefix)) {
+      memoryStore.delete(key);
+    }
+  }
+  if (isRedisReady()) {
+    try {
+      let cursor = '0';
+      do {
+        const [nextCursor, matchedKeys] = await redisClient.scan(
+          cursor,
+          'MATCH',
+          `${fullPrefix}*`,
+          'COUNT',
+          100
+        );
+        cursor = String(nextCursor);
+        if (Array.isArray(matchedKeys) && matchedKeys.length > 0) {
+          await redisClient.del(...matchedKeys);
+        }
+      } while (cursor !== '0');
+    } catch {
+      // Ignore Redis scan/del errors; memory fallback already cleared
+    }
+  }
+}
+
 /**
  * Publish a Socket.IO event across all API instances via Redis Pub/Sub.
  */
@@ -255,6 +285,60 @@ async function initSocketRedisBridge(io) {
   }
 }
 
+const STOREFRONT_CACHE_KEYS = [
+  'categories:all',
+  'products:filters',
+  'products:home-feed',
+  'products:sitemap',
+  'products:new-arrivals:8',
+  'products:new-arrivals:24',
+  'products:best-sellers:8',
+  'products:best-sellers:24',
+];
+
+async function invalidateStorefrontCache(extraKeys = []) {
+  await Promise.all([
+    invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]),
+    invalidateCacheByPrefix('products:detail:'),
+    invalidateCacheByPrefix('categories:detail:'),
+    invalidateCacheByPrefix('reviews:product:'),
+    invalidateCacheByPrefix('search:'),
+  ]);
+}
+
+async function invalidateSearchCache() {
+  await invalidateCacheByPrefix('search:');
+}
+
+async function invalidateAnalyticsCache() {
+  await invalidateCacheByPrefix('analytics:');
+}
+
+/**
+ * Cleanly close all Redis connections (main, pub, sub) for graceful shutdown and test teardown.
+ */
+async function closeRedis() {
+  const clients = [redisClient, pubClient, subClient].filter(Boolean);
+  await Promise.allSettled(
+    clients.map(async (client) => {
+      try {
+        if (client.status === 'ready') {
+          await Promise.race([
+            client.quit().catch(() => {}),
+            new Promise((resolve) => {
+              const t = setTimeout(resolve, 1000);
+              if (typeof t.unref === 'function') t.unref();
+            }),
+          ]);
+        }
+        client.disconnect();
+      } catch {
+        // Ignore teardown errors
+      }
+    })
+  );
+}
+
 module.exports = {
   INSTANCE_ID,
   redisClient,
@@ -266,6 +350,12 @@ module.exports = {
   getCacheValue,
   setCacheValue,
   invalidateCacheKeys,
+  invalidateCacheByPrefix,
+  STOREFRONT_CACHE_KEYS,
+  invalidateStorefrontCache,
+  invalidateSearchCache,
+  invalidateAnalyticsCache,
   publishSocketEvent,
   initSocketRedisBridge,
+  closeRedis,
 };

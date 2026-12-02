@@ -15,8 +15,8 @@ import SiteFooter from '../../../../components/SiteFooter';
 import { ordersApi } from '../../../../lib/api';
 import { formatPrice } from '../../../../lib/utils';
 import { useI18n } from '../../../../lib/i18n';
-import { formatAevoTitle } from '../../../../lib/i18n/dictionaries';
-import { formatVnAddress } from '../../../../components/address/VnAddressSelector';
+import { formatAevoTitle } from '../../../../lib/i18n/shared';
+import { formatVnAddress } from '../../../../lib/vn-provinces-lite';
 
 function getStatusBadgeClass(status) {
   switch (status) {

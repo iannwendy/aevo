@@ -20,7 +20,6 @@ env:
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: postgres
   POSTGRES_DB: aevo
-  JWT_SECRET: aevo-ci-secret-key-2026
 
 jobs:
   # ============================================================================
@@ -68,6 +67,27 @@ jobs:
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.scale.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.microservices.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.elasticsearch.yml config -q
+
+      - name: Lint Next.js Frontend (ESLint next/core-web-vitals)
+        run: npm run lint --workspace=apps/web
+
+      - name: Run Security & Config Unit Verification
+        run: |
+          node --test apps/api/test/security-config.test.js
+          node --test apps/api/test/auth-address-opt.test.js
+          node --test apps/api/test/home-i18n-seo-opt.test.js
+          node --test apps/api/test/catalog-pdp-opt.test.js
+          node --test apps/api/test/reviews-sentiment-opt.test.js
+          node --test apps/api/test/checkout-orders-opt.test.js
+          node --test apps/api/test/analytics-admin-opt.test.js
+          node --test apps/api/test/ai-modular-opt.test.js
+          node --test apps/api/test/search-es-opt.test.js
+          node --test apps/api/test/microservices-gateway-opt.test.js
+          node --test apps/api/test/final-polish-quality.test.js
+          node --test apps/api/test/zero-logic-perf-pack.test.js
+          node --test apps/api/test/perf-wave2-fetch-batch.test.js
+          node --test apps/api/test/perf-wave3-infra-sql.test.js
 
   # ============================================================================
   # STAGE 2: Build Verification & Automated End-to-End Testing (Run on PR & Push)
@@ -75,6 +95,7 @@ jobs:
   test-and-verify:
     name: Build & Run E2E Test Suites
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [lint-and-validate]
     services:
       postgres:
@@ -121,6 +142,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
+
+      - name: Generate ephemeral CI signing secret
+        run: |
+          echo "JWT_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: |
