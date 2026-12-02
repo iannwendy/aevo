@@ -114,22 +114,44 @@ test('MS-OPT-02: API Gateway reverse-proxy middleware routes healthy microservic
 
   const { createGatewayProxyMiddleware } = require('../src/middleware/gatewayRouter');
 
-  // Spin up ephemeral mock product-service
+  // Spin up ephemeral mock product-service / user-service endpoints
   const mockUpstreamApp = express();
+  mockUpstreamApp.set('trust proxy', 1);
   mockUpstreamApp.use(express.json());
+  mockUpstreamApp.use(express.urlencoded({ extended: true }));
   mockUpstreamApp.get('/api/products', (req, res) => {
     res.setHeader('X-Instance-Id', 'product-service-dedicated-1');
+    res.setHeader('X-RateLimit-Limit', '60');
+    res.setHeader('X-RateLimit-Remaining', '59');
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       source: 'dedicated-product-service',
       limit: req.query.limit,
       authEcho: req.headers.authorization || null,
+      forwardedFor: req.headers['x-forwarded-for'] || null,
+      forwardedProto: req.headers['x-forwarded-proto'] || null,
+      resolvedIp: req.ip,
+    });
+  });
+  mockUpstreamApp.get('/api/products/oauth-redirect', (req, res) => {
+    res.redirect(302, 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test');
+  });
+  mockUpstreamApp.get('/api/products/unconfigured-oauth', (req, res) => {
+    res.status(503).json({ error: 'Google OAuth is not configured' });
+  });
+  mockUpstreamApp.post('/api/products/form-submit', (req, res) => {
+    res.status(200).json({
+      receivedBody: req.body,
+      contentType: req.headers['content-type'] || null,
     });
   });
   const mockUpstream = await startEphemeralServer(mockUpstreamApp);
 
   // Mount gateway proxy middleware in front of local fallback handler
   const gwApp = express();
+  gwApp.set('trust proxy', 1);
   gwApp.use(express.json());
+  gwApp.use(express.urlencoded({ extended: true }));
   gwApp.use(
     '/api/products',
     createGatewayProxyMiddleware({
@@ -150,17 +172,53 @@ test('MS-OPT-02: API Gateway reverse-proxy middleware routes healthy microservic
   const gwSrv = await startEphemeralServer(gwApp);
 
   try {
-    // 1. Healthy upstream -> proxied cleanly with gateway headers
+    // 1. Healthy upstream -> proxied cleanly with gateway headers, no internal URL leak, XFF/XFP propagated
     const okRes = await fetch(`${gwSrv.url}/api/products?limit=4`, {
-      headers: { Authorization: 'Bearer test-jwt-header' },
+      headers: {
+        Authorization: 'Bearer test-jwt-header',
+        'X-Forwarded-Proto': 'https',
+      },
     });
     assert.equal(okRes.status, 200);
     assert.equal(okRes.headers.get('x-gateway-routed-to'), 'product-service');
     assert.equal(okRes.headers.get('x-gateway-mode'), 'proxy');
+    assert.equal(okRes.headers.get('x-upstream-url'), null, 'Gateway must not leak internal X-Upstream-Url header');
+    assert.equal(okRes.headers.get('x-ratelimit-limit'), '60');
+    assert.equal(okRes.headers.get('cache-control'), 'no-store');
     const okBody = await okRes.json();
     assert.equal(okBody.source, 'dedicated-product-service');
     assert.equal(okBody.limit, '4');
     assert.equal(okBody.authEcho, 'Bearer test-jwt-header');
+    assert.ok(okBody.forwardedFor, 'Gateway must propagate client IP in x-forwarded-for');
+    assert.equal(okBody.forwardedProto, 'https', 'Gateway must propagate x-forwarded-proto');
+
+    // 1b. 302 OAuth redirect preserves Location header cleanly
+    const redirRes = await fetch(`${gwSrv.url}/api/products/oauth-redirect`, { redirect: 'manual' });
+    assert.equal(redirRes.status, 302);
+    assert.equal(
+      redirRes.headers.get('location'),
+      'https://accounts.google.com/o/oauth2/v2/auth?client_id=test',
+      'Gateway proxy must preserve 302 Location header for OAuth redirects'
+    );
+
+    // 1c. Business 503 passes through WITHOUT tripping circuit-breaker cooldown
+    const unconfRes = await fetch(`${gwSrv.url}/api/products/unconfigured-oauth`);
+    assert.equal(unconfRes.status, 503);
+    assert.equal(unconfRes.headers.get('x-gateway-mode'), 'proxy');
+    const after503Res = await fetch(`${gwSrv.url}/api/products?limit=2`);
+    assert.equal(after503Res.headers.get('x-gateway-mode'), 'proxy', '503 response must not trip circuit breaker');
+    assert.equal(after503Res.headers.get('x-gateway-fallback'), null);
+
+    // 1d. application/x-www-form-urlencoded POST re-serializes cleanly as application/json
+    const formRes = await fetch(`${gwSrv.url}/api/products/form-submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'email=user%40aevo.com&code=AEV10',
+    });
+    assert.equal(formRes.status, 200);
+    const formBody = await formRes.json();
+    assert.deepEqual(formBody.receivedBody, { email: 'user@aevo.com', code: 'AEV10' });
+    assert.match(String(formBody.contentType || ''), /application\/json/i);
 
     // 2. Upstream goes down -> safe local fallback (no 502 crash) + circuit breaker short-circuit
     await mockUpstream.close();
@@ -178,13 +236,23 @@ test('MS-OPT-02: API Gateway reverse-proxy middleware routes healthy microservic
     assert.equal(fb2.headers.get('x-gateway-fallback'), 'local');
     assert.ok(fastElapsed < 300, `Expected circuit-breaker short-circuit < 300ms, took ${fastElapsed}ms`);
 
-    // 3. Verify routes/index.js wires gatewayRouter & docker-compose.microservices.yml configures proxy/dedup mode
+    // 3. Verify routes/index.js, service-runner.js & docker-compose configs wire proxy/trust-proxy/OAuth env
     const routesSrc = fs.readFileSync(path.join(API_DIR, 'src/routes/index.js'), 'utf8');
     assert.ok(routesSrc.includes('gatewayRouter'), 'routes/index.js must wire gatewayRouter middleware');
+
+    const runnerSrc = fs.readFileSync(path.join(API_DIR, 'src/microservices/service-runner.js'), 'utf8');
+    assert.ok(runnerSrc.includes("app.set('trust proxy', 1)"), 'service-runner.js must enable trust proxy for per-IP rate limits');
+    assert.ok(runnerSrc.includes('passport.initialize()'), 'user-service must initialize passport for OAuth routes');
 
     const msCompose = fs.readFileSync(path.join(ROOT_DIR, 'docker-compose.microservices.yml'), 'utf8');
     assert.ok(msCompose.includes('GATEWAY_PROXY_MODE=true'));
     assert.ok(msCompose.includes('EMBEDDED_CONSUMERS=false'));
+
+    const baseCompose = fs.readFileSync(path.join(ROOT_DIR, 'docker-compose.yml'), 'utf8');
+    const orderBlock = baseCompose.split(/\r?\n  order-service:\r?\n/)[1]?.split(/\r?\n  # Microservice 3:/)[0] || '';
+    const userBlock = baseCompose.split(/\r?\n  user-service:\r?\n/)[1]?.split(/\r?\n  # Elasticsearch/)[0] || '';
+    assert.ok(orderBlock.includes('ELASTICSEARCH_URL='), 'order-service must define ELASTICSEARCH_URL in docker-compose.yml');
+    assert.ok(userBlock.includes('GOOGLE_CLIENT_ID=') && userBlock.includes('API_URL='), 'user-service must define OAuth & API_URL env vars');
   } finally {
     await gwSrv.close();
   }
