@@ -205,8 +205,6 @@ async function listProductsHandler(req, res) {
       });
     }
 
-    const where = andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
-
     // Sorting
     let orderBy;
     switch (sort) {
@@ -688,6 +686,7 @@ async function updateVariantInventoryOrFields(req, res) {
     });
 
     await invalidateStorefrontCache();
+    syncSingleProductToElasticsearch(existing.productId).catch(() => {});
     res.json(updated);
   } catch (error) {
     console.error('Update variant error:', error);
@@ -726,6 +725,7 @@ router.delete('/variants/:variantId', authMiddleware, adminOnly, async (req, res
     });
 
     await invalidateStorefrontCache();
+    syncSingleProductToElasticsearch(existing.productId).catch(() => {});
     res.json({ message: 'Variant removed', isActive: false, ...updated, variant: updated });
   } catch (error) {
     console.error('Delete variant error:', error);
@@ -1225,6 +1225,7 @@ router.post('/:id/variants', authMiddleware, adminOnly, async (req, res) => {
     });
 
     await invalidateStorefrontCache();
+    syncSingleProductToElasticsearch(id).catch(() => {});
     res.status(201).json(created);
   } catch (error) {
     console.error('Add variant error:', error);
@@ -1265,6 +1266,7 @@ router.delete('/:id/variants/:variantId', authMiddleware, adminOnly, async (req,
     });
 
     await invalidateStorefrontCache();
+    syncSingleProductToElasticsearch(id).catch(() => {});
     res.json({ message: 'Variant removed', isActive: false, ...updated, variant: updated });
   } catch (error) {
     console.error('Delete product variant error:', error);

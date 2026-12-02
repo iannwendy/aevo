@@ -62,10 +62,21 @@ test('PERF3-01: Graceful shutdown handler drains HTTP, Socket.IO, Prisma & Redis
   assert.equal(exitCode, 0);
   assert.deepEqual(events, ['io', 'http', 'prisma', 'redis', 'exit']);
 
+  // Also verify closeRedis callback closes all Redis handles (main/pub/sub)
+  let closeRedisCalled = false;
+  const handlerWithCloseRedis = createGracefulShutdownHandler({
+    name: 'test-svc-close-redis',
+    server: { close: (cb) => cb() },
+    closeRedis: async () => { closeRedisCalled = true; },
+    exitFn: () => {},
+  });
+  await handlerWithCloseRedis('SIGTERM');
+  assert.equal(closeRedisCalled, true, 'Shutdown handler must invoke closeRedis() when provided');
+
   const serverSrc = fs.readFileSync(path.join(API_DIR, 'src/server.js'), 'utf8');
   const runnerSrc = fs.readFileSync(path.join(API_DIR, 'src/microservices/service-runner.js'), 'utf8');
-  assert.ok(serverSrc.includes('registerGracefulShutdown'), 'server.js must wire registerGracefulShutdown');
-  assert.ok(runnerSrc.includes('registerGracefulShutdown'), 'service-runner.js must wire registerGracefulShutdown');
+  assert.ok(serverSrc.includes('registerGracefulShutdown') && serverSrc.includes('closeRedis'), 'server.js must wire registerGracefulShutdown with closeRedis');
+  assert.ok(runnerSrc.includes('registerGracefulShutdown') && runnerSrc.includes('closeRedis'), 'service-runner.js must wire registerGracefulShutdown with closeRedis');
 });
 
 test('PERF3-02: Shared apps/web/lib/ssr-fetch.js enforces AbortController timeout and is used across all 4 SSR entrypoints', async () => {

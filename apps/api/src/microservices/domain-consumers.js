@@ -5,6 +5,7 @@
  *   3. user-service:    Consumes USER_REGISTERED, LOYALTY_UPDATED, REVIEW_SUBMITTED
  */
 const { registerServiceConsumer, initEventBus } = require('../utils/eventBus');
+const { INSTANCE_ID } = require('../utils/redis');
 const elasticsearchUtils = require('../utils/elasticsearch');
 const { analyzeReviewSentiment } = require('../utils/sentiment');
 
@@ -33,11 +34,14 @@ function registerProductServiceConsumer() {
 
       if (envelope.type === 'ORDER_CREATED' || envelope.type === 'ORDER_CANCELLED') {
         const productIds = Array.isArray(payload?.productIds) ? payload.productIds : [];
-        await Promise.all(
-          productIds
-            .slice(0, 10)
-            .map((pid) => elasticsearchUtils.syncSingleProductToElasticsearch(pid))
-        );
+        // Skip duplicate ES re-sync when the same process already synced synchronously via syncOrderInventorySideEffects
+        if (payload?.esSyncedByInstance !== INSTANCE_ID) {
+          await Promise.all(
+            productIds
+              .slice(0, 10)
+              .map((pid) => elasticsearchUtils.syncSingleProductToElasticsearch(pid))
+          );
+        }
         return {
           action: 'inventory-and-search-index-updated',
           orderNumber: payload?.orderNumber || null,

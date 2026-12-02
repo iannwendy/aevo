@@ -14,6 +14,7 @@ const {
   redisClient,
   getRedisStatus,
   initSocketRedisBridge,
+  closeRedis,
 } = require('./utils/redis');
 const { registerGracefulShutdown } = require('./utils/shutdown');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
@@ -188,6 +189,7 @@ registerGracefulShutdown({
   io,
   prisma,
   redisClient,
+  closeRedis,
   name: 'api-gateway',
 });
 

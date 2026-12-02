@@ -120,7 +120,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
-      invalidateAnalyticsCache().catch(() => {});
+      await invalidateAnalyticsCache().catch(() => {});
 
       return res.status(201).json({
         user: { ...publicUser(user), addresses: user.addresses },
@@ -194,7 +194,7 @@ router.post(
 
       const token = signSessionToken(user);
       setAuthCookie(res, token);
-      invalidateAnalyticsCache().catch(() => {});
+      await invalidateAnalyticsCache().catch(() => {});
       setSessionState(`auth:${user.id}`, {
         userId: user.id,
         role: user.role,

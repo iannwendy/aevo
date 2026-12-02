@@ -61,12 +61,15 @@ function createRedisClient(role = 'main') {
   return client;
 }
 
+const REDIS_DISABLED = String(process.env.DISABLE_REDIS || '').toLowerCase() === 'true';
 const redisClient = createRedisClient('main');
 let pubClient = null;
 let subClient = null;
 
-// Attempt initial non-blocking connection
-redisClient.connect().catch(() => {});
+// Attempt initial non-blocking connection (skipped when DISABLE_REDIS=true for offline unit tests)
+if (!REDIS_DISABLED) {
+  redisClient.connect().catch(() => {});
+}
 
 function isRedisReady(client = redisClient) {
   return Boolean(client && client.status === 'ready');
@@ -300,6 +303,8 @@ async function invalidateStorefrontCache(extraKeys = []) {
   await Promise.all([
     invalidateCacheKeys([...STOREFRONT_CACHE_KEYS, ...extraKeys]),
     invalidateCacheByPrefix('products:detail:'),
+    invalidateCacheByPrefix('products:new-arrivals:'),
+    invalidateCacheByPrefix('products:best-sellers:'),
     invalidateCacheByPrefix('categories:detail:'),
     invalidateCacheByPrefix('reviews:product:'),
     invalidateCacheByPrefix('search:'),

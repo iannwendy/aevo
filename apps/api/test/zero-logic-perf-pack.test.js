@@ -118,6 +118,9 @@ test('PERF-03: Zero-dependency compression middleware compresses >= 1KB JSON wit
     }));
     res.json({ total: items.length, items });
   });
+  app.get('/html', (req, res) => {
+    res.send(`<p>${'AEVO Premium Computing Hardware '.repeat(80)}</p>`);
+  });
 
   const srv = await startEphemeralServer(app);
   try {
@@ -143,16 +146,52 @@ test('PERF-03: Zero-dependency compression middleware compresses >= 1KB JSON wit
     assert.equal(brDecoded.total, 40);
     assert.ok(brRes.body.length < 1500, `Expected strong Brotli compression (<1500B), got ${brRes.body.length}B`);
 
-    // 3. Large JSON payload compressed with Gzip when br not accepted
+    // 3. Large JSON payload compressed with Gzip when br not accepted or br;q=0
     const gzRes = await rawHttpGet({
       port: srv.port,
       reqPath: '/large',
-      headers: { 'Accept-Encoding': 'gzip' },
+      headers: { 'Accept-Encoding': 'br;q=0, gzip;q=1' },
     });
     assert.equal(gzRes.status, 200);
-    assert.equal(gzRes.headers['content-encoding'], 'gzip');
+    assert.equal(gzRes.headers['content-encoding'], 'gzip', 'br;q=0 must negotiate gzip instead of br');
     const gzDecoded = JSON.parse(zlib.gunzipSync(gzRes.body).toString('utf8'));
     assert.equal(gzDecoded.total, 40);
+
+    // 3b. Both br;q=0 and gzip;q=0 -> uncompressed
+    const noneRes = await rawHttpGet({
+      port: srv.port,
+      reqPath: '/large',
+      headers: { 'Accept-Encoding': 'br;q=0, gzip;q=0' },
+    });
+    assert.equal(noneRes.status, 200);
+    assert.equal(noneRes.headers['content-encoding'], undefined);
+
+    // 3c. 304 Not Modified via ETag must NEVER leak Content-Encoding header
+    assert.ok(gzRes.headers.etag, 'Expected ETag on /large response');
+    const notModRes = await rawHttpGet({
+      port: srv.port,
+      reqPath: '/large',
+      headers: {
+        'Accept-Encoding': 'gzip',
+        'If-None-Match': gzRes.headers.etag,
+      },
+    });
+    assert.equal(notModRes.status, 304);
+    assert.equal(
+      notModRes.headers['content-encoding'],
+      undefined,
+      '304 Not Modified must never emit Content-Encoding header'
+    );
+
+    // 3d. res.send(string) without explicit Content-Type preserves text/html (not application/octet-stream)
+    const htmlRes = await rawHttpGet({
+      port: srv.port,
+      reqPath: '/html',
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    assert.equal(htmlRes.status, 200);
+    assert.equal(htmlRes.headers['content-encoding'], 'gzip');
+    assert.match(String(htmlRes.headers['content-type'] || ''), /^text\/html/i);
 
     // 4. Mounted in server.js
     const serverSrc = fs.readFileSync(path.join(API_DIR, 'src/server.js'), 'utf8');

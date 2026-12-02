@@ -1,11 +1,49 @@
 /**
  * Zero-dependency HTTP Response Compression Middleware (Brotli & Gzip via node:zlib)
  * Compresses compressible JSON/text API payloads >= threshold (default 1024 bytes)
- * when the API is accessed directly (without an upstream Nginx proxy).
+ * asynchronously on the libuv threadpool, honoring RFC 9110 Accept-Encoding q-values
+ * and stripping Content-Encoding on 204/304 responses.
  */
 const zlib = require('node:zlib');
 
-const COMPRESSIBLE_CONTENT_TYPE = /^(text\/|application\/(json|javascript|xml|xhtml\+xml)|image\/svg\+xml)/i;
+const COMPRESSIBLE_CONTENT_TYPE =
+  /^(text\/|application\/(json|javascript|xml|xhtml\+xml)|image\/svg\+xml)/i;
+
+function negotiateEncoding(acceptEncodingHeader) {
+  const raw = String(acceptEncodingHeader || '').trim();
+  if (!raw) return null;
+
+  let brQ = null;
+  let gzipQ = null;
+  let starQ = null;
+
+  for (const token of raw.split(',')) {
+    const parts = token.trim().split(';').map((p) => p.trim());
+    if (!parts[0]) continue;
+    const coding = parts[0].toLowerCase();
+    let q = 1;
+    for (let i = 1; i < parts.length; i += 1) {
+      const m = parts[i].match(/^q\s*=\s*([0-9.]+)$/i);
+      if (m) {
+        const parsed = Number(m[1]);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
+          q = parsed;
+        }
+      }
+    }
+    if (coding === 'br') brQ = q;
+    else if (coding === 'gzip') gzipQ = q;
+    else if (coding === '*') starQ = q;
+  }
+
+  const effectiveBr = brQ !== null ? brQ : starQ !== null ? starQ : 0;
+  const effectiveGzip = gzipQ !== null ? gzipQ : starQ !== null ? starQ : 0;
+
+  if (effectiveBr <= 0 && effectiveGzip <= 0) return null;
+  if (effectiveBr > 0 && effectiveBr >= effectiveGzip) return 'br';
+  if (effectiveGzip > 0) return 'gzip';
+  return null;
+}
 
 function createCompressionMiddleware({ threshold = 1024 } = {}) {
   return function compressionMiddleware(req, res, next) {
@@ -13,16 +51,19 @@ function createCompressionMiddleware({ threshold = 1024 } = {}) {
       return next();
     }
 
-    const acceptEncoding = String(req.headers['accept-encoding'] || '');
-    const encoding = /\bbr\b/i.test(acceptEncoding)
-      ? 'br'
-      : /\bgzip\b/i.test(acceptEncoding)
-      ? 'gzip'
-      : null;
-
+    const encoding = negotiateEncoding(req.headers['accept-encoding']);
     if (!encoding) {
       return next();
     }
+
+    const originalWriteHead = res.writeHead.bind(res);
+    res.writeHead = function guardedWriteHead(statusCode, ...rest) {
+      if (statusCode === 204 || statusCode === 304) {
+        res.removeHeader('Content-Encoding');
+        res.removeHeader('Content-Length');
+      }
+      return originalWriteHead(statusCode, ...rest);
+    };
 
     const originalSend = res.send.bind(res);
 
@@ -53,28 +94,39 @@ function createCompressionMiddleware({ threshold = 1024 } = {}) {
         return originalSend(body);
       }
 
-      try {
-        const compressed =
-          encoding === 'br'
-            ? zlib.brotliCompressSync(rawBuffer, {
-                params: {
-                  [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
-                  [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-                },
-              })
-            : zlib.gzipSync(rawBuffer, { level: 6 });
+      // Preserve Express's default text/html Content-Type when res.send(string) had no explicit type
+      if (isString && !contentType) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      }
 
-        if (compressed.length >= rawBuffer.length) {
-          return originalSend(body);
+      const onCompressed = (err, compressed) => {
+        if (res.headersSent || res.writableEnded || res.destroyed) return;
+        if (err || !compressed || compressed.length >= rawBuffer.length) {
+          originalSend(body);
+          return;
         }
-
         res.vary('Accept-Encoding');
         res.setHeader('Content-Encoding', encoding);
         res.setHeader('Content-Length', compressed.length);
-        return originalSend(compressed);
-      } catch {
-        return originalSend(body);
+        originalSend(compressed);
+      };
+
+      if (encoding === 'br') {
+        zlib.brotliCompress(
+          rawBuffer,
+          {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+              [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+            },
+          },
+          onCompressed
+        );
+      } else {
+        zlib.gzip(rawBuffer, { level: 6 }, onCompressed);
       }
+
+      return res;
     };
 
     return next();
@@ -82,5 +134,6 @@ function createCompressionMiddleware({ threshold = 1024 } = {}) {
 }
 
 module.exports = {
+  negotiateEncoding,
   createCompressionMiddleware,
 };
