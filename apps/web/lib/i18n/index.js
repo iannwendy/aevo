@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import enDictionary from './en.js';
 import {
   SUPPORTED_LOCALES,
@@ -75,7 +75,6 @@ export function I18nProvider({
   const [viMessages, setViMessages] = useState(() =>
     normalizedInit === 'vi' && initialMessages ? initialMessages : cachedViDict
   );
-  const desiredLocaleRef = useRef(normalizedInit);
 
   // Sync cookie/localStorage locale and lazily warm Vietnamese dictionary in idle time
   useEffect(() => {
@@ -88,7 +87,6 @@ export function I18nProvider({
       storedLocale = null;
     }
     const resolved = normalizeLocale(cookieLocale || storedLocale || initialLocale);
-    desiredLocaleRef.current = resolved;
 
     if (resolved !== locale) {
       setLocaleState(resolved);
@@ -134,7 +132,6 @@ export function I18nProvider({
 
   const setLocale = useCallback((nextLocale) => {
     const normalized = normalizeLocale(nextLocale);
-    desiredLocaleRef.current = normalized;
 
     // Synchronously update React state, <html lang>, cookie, and event so rapid toggles
     // (en -> vi -> en) never race and E2E assertions observe the new locale immediately.

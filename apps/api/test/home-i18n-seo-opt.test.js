@@ -222,9 +222,15 @@ test('HOME-OPT-03: I18n splits shared/en/vi modules, removes static dual-diction
     providerSrc.includes("import('./vi')"),
     "lib/i18n/index.js should lazy-load './vi' dictionary chunk"
   );
+  const setLocaleBlock = providerSrc.slice(
+    providerSrc.indexOf('const setLocale = useCallback'),
+    providerSrc.indexOf('const toggleLocale = useCallback')
+  );
   assert.ok(
-    providerSrc.includes('desiredLocaleRef'),
-    'lib/i18n/index.js must guard rapid locale toggles with desiredLocaleRef'
+    setLocaleBlock.includes('setLocaleState(normalized)') &&
+      setLocaleBlock.indexOf('setLocaleState(normalized)') <
+        setLocaleBlock.indexOf('loadViDictionary()'),
+    'lib/i18n/index.js must update locale synchronously before async loadViDictionary() so rapid en->vi->en toggles never race'
   );
 
   const layoutSrc = fs.readFileSync(path.join(WEB_DIR, 'app/layout.js'), 'utf8');
