@@ -361,6 +361,26 @@ test('ANA-OPT-02: GET /api/analytics/advanced uses SQL $queryRaw aggregations (0
     assert.equal(res2.status, 200);
     assert.equal(res2.headers.get('x-cache'), 'HIT');
     assert.equal(rawSqlCalls, callsAfterMiss, 'Expected 0 SQL queries on cached /advanced HIT');
+
+    // Invalid custom startDate must fall back gracefully instead of throwing RangeError (500)
+    const invalidCustomRes = await fetch(
+      `${srv.url}/api/analytics/advanced?period=custom&startDate=invalid&endDate=not-a-date`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(
+      invalidCustomRes.status,
+      200,
+      'Invalid custom startDate/endDate must not throw 500 RangeError'
+    );
+
+    // UTC boundary check: resolveAnalyticsDateRange({ period: 'year' }) must start on Jan 1 00:00:00.000Z
+    const { resolveAnalyticsDateRange } = require('../src/modules/analytics/analytics.service');
+    const yearRange = resolveAnalyticsDateRange({ period: 'year' });
+    assert.equal(
+      yearRange.start.toISOString(),
+      `${yearRange.now.getUTCFullYear()}-01-01T00:00:00.000Z`,
+      'period=year must start at exact UTC Jan 1 00:00:00.000Z regardless of server local timezone'
+    );
   } finally {
     prisma.user.findUnique = origUserFindUnique;
     prisma.order.findMany = origOrderFindMany;

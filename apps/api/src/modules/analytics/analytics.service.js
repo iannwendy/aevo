@@ -18,27 +18,28 @@ function getQuarterLabel(date) {
 
 function resolveAnalyticsDateRange({ period = 'year', startDate, endDate } = {}) {
   const now = new Date();
+  const utcYear = now.getUTCFullYear();
+  const utcMonth = now.getUTCMonth();
+  const utcDate = now.getUTCDate();
   let start;
   let end = new Date(now);
 
   switch (period) {
     case 'quarter':
-      start = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1, 0, 0, 0, 0);
+      start = new Date(Date.UTC(utcYear, Math.floor(utcMonth / 3) * 3, 1, 0, 0, 0, 0));
       break;
     case 'month':
-      start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      start = new Date(Date.UTC(utcYear, utcMonth, 1, 0, 0, 0, 0));
       break;
     case 'week':
-      start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+      start = new Date(Date.UTC(utcYear, utcMonth, utcDate - 6, 0, 0, 0, 0));
       break;
     case 'custom':
-      start = startDate
-        ? new Date(startDate)
-        : new Date(now.getFullYear(), now.getMonth() - 1, now.getDate(), 0, 0, 0, 0);
+      start = new Date(Date.UTC(utcYear, utcMonth - 1, utcDate, 0, 0, 0, 0));
       break;
     case 'year':
     default:
-      start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      start = new Date(Date.UTC(utcYear, 0, 1, 0, 0, 0, 0));
       break;
   }
 
@@ -377,10 +378,13 @@ async function getAdvancedDashboardData(prismaClient, query = {}) {
     categoryMap[catKey].orderCount += ordCount;
   }
 
-  // Multi-year comparative series for prior calendar years via compact SQL GROUP BY
-  if (period === 'year' && Object.keys(yearlyMap).length < 2) {
-    const currentYearStart = new Date(Date.UTC(now.getFullYear(), 0, 1, 0, 0, 0, 0));
-    const currentYearStr = String(now.getFullYear());
+  // Multi-year comparative series for prior calendar years via compact SQL GROUP BY.
+  // Always query strictly before `start` (UTC Jan 1) when period === 'year' so prior years
+  // are never skipped or double-counted under non-UTC server timezones (e.g., UTC+7).
+  if (period === 'year') {
+    const currentYearStart = start;
+    const existingYearsInRange = new Set(Object.keys(yearlyMap));
+    const currentYearStr = String(start.getUTCFullYear());
 
     const [priorYearOrders, priorYearCategories] = await Promise.all([
       prismaClient.$queryRaw`
@@ -423,7 +427,7 @@ async function getAdvancedDashboardData(prismaClient, query = {}) {
 
     for (const row of priorYearOrders || []) {
       const yKey = String(row.year_key || '');
-      if (!yKey || yKey === currentYearStr) continue;
+      if (!yKey || yKey === currentYearStr || existingYearsInRange.has(yKey)) continue;
       accumulateBucket(
         yearlyMap,
         yKey,
@@ -435,7 +439,7 @@ async function getAdvancedDashboardData(prismaClient, query = {}) {
 
     for (const row of priorYearCategories || []) {
       const yKey = String(row.year_key || '');
-      if (!yKey || yKey === currentYearStr) continue;
+      if (!yKey || yKey === currentYearStr || existingYearsInRange.has(yKey)) continue;
       const rev = Number(row.revenue) || 0;
       accumulateCategoryBucket(
         categoryByIntervalMap.year,
@@ -449,18 +453,22 @@ async function getAdvancedDashboardData(prismaClient, query = {}) {
     }
   }
 
-  const revenueByMonth = Object.entries(monthlyMap).map(([month, data]) => ({
-    month,
-    label: month,
-    ...data,
-  }));
-
-  const toSeries = (map) =>
-    Object.entries(map).map(([label, data]) => ({
-      label,
-      period: label,
+  const revenueByMonth = Object.entries(monthlyMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, data]) => ({
+      month,
+      label: month,
       ...data,
     }));
+
+  const toSeries = (map) =>
+    Object.entries(map)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, data]) => ({
+        label,
+        period: label,
+        ...data,
+      }));
 
   const timeSeries =
     period === 'week' || period === 'month' ? toSeries(dailyMap) : toSeries(monthlyMap);
