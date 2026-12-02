@@ -103,7 +103,7 @@ In addition to the **Next.js Frontend (`web`)** and **PostgreSQL Database (`db`)
 ## Running Automated Verification Suites
 
 ```bash
-# Run all 14 offline unit & optimization suites (49 tests, zero DB required)
+# Run all 14 offline unit & optimization suites (50 tests, zero DB required)
 npm run test:unit:all
 
 # Run strict Next.js ESLint check (0 errors, 0 warnings across 70 files)
