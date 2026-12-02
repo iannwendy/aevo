@@ -27,6 +27,31 @@ export const GOOGLE_AUTH_URL = `${API_URL}/api/auth/google`;
 
 let inflightProfilePromise = null;
 
+function cloneProfileResult(result) {
+  if (!result || result.status !== 'ok' || !result.user) {
+    return result ? { ...result } : result;
+  }
+  let clonedUser = result.user;
+  if (typeof structuredClone === 'function') {
+    try {
+      clonedUser = structuredClone(result.user);
+    } catch {
+      clonedUser = { ...result.user };
+    }
+  } else {
+    try {
+      clonedUser = JSON.parse(JSON.stringify(result.user));
+    } catch {
+      clonedUser = { ...result.user };
+    }
+  }
+  return { ...result, user: clonedUser };
+}
+
+export function invalidateInflightProfile() {
+  inflightProfilePromise = null;
+}
+
 /**
  * Read the current session (deduplicates concurrent in-flight requests on mount).
  * Never throws. Returns:
@@ -36,10 +61,10 @@ let inflightProfilePromise = null;
  */
 export async function fetchProfile() {
   if (inflightProfilePromise) {
-    return inflightProfilePromise;
+    return inflightProfilePromise.then(cloneProfileResult);
   }
 
-  inflightProfilePromise = (async () => {
+  const currentPromise = (async () => {
     try {
       const res = await fetch(`${API_URL}/api/auth/profile?optional=1`, {
         method: 'GET',
@@ -68,11 +93,14 @@ export async function fetchProfile() {
         error: 'Could not reach the server. Please try again.',
       };
     } finally {
-      inflightProfilePromise = null;
+      if (inflightProfilePromise === currentPromise) {
+        inflightProfilePromise = null;
+      }
     }
   })();
 
-  return inflightProfilePromise;
+  inflightProfilePromise = currentPromise;
+  return currentPromise.then(cloneProfileResult);
 }
 
 /**
@@ -82,6 +110,7 @@ export async function fetchProfile() {
  * Resolves to { ok: true, user } or { ok: false, message }.
  */
 export async function postLogin(email, password) {
+  invalidateInflightProfile();
   let res;
   try {
     res = await fetch(`${API_URL}/api/auth/login`, {
@@ -104,6 +133,7 @@ export async function postLogin(email, password) {
     data = null;
   }
 
+  invalidateInflightProfile();
   if (res.ok) {
     return { ok: true, user: data?.user ?? null };
   }
@@ -120,6 +150,7 @@ export async function postLogin(email, password) {
  * to /profile, which would undo the user's intent and start a loop.
  */
 export async function postLogout() {
+  invalidateInflightProfile();
   let res;
   try {
     res = await fetch(`${API_URL}/api/auth/logout`, {
@@ -131,6 +162,7 @@ export async function postLogout() {
     return { ok: false, message: 'Could not reach the server. You are still signed in.' };
   }
 
+  invalidateInflightProfile();
   if (!res.ok) {
     return {
       ok: false,

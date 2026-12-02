@@ -77,13 +77,27 @@ test('PERF2-01: apps/web/lib/api.js uses native fetch (no axios), avoids GET Con
     const modUrl = `${pathToFileURL(path.join(WEB_DIR, 'lib/api.js')).href}?t=${Date.now()}`;
     const apiMod = await import(modUrl);
 
-    // 1. Concurrent identical GETs share 1 single HTTP request & omit Content-Type on GET
+    // 1. Concurrent identical GETs share 1 single HTTP request, omit Content-Type & return isolated data clones
     const [c1, c2] = await Promise.all([apiMod.cartApi.getCart(), apiMod.cartApi.getCart()]);
     assert.equal(cartGetCalls, 1, `Expected concurrent getCart() calls to deduplicate to 1 HTTP request, got ${cartGetCalls}`);
     assert.equal(lastGetContentType, null, 'GET requests must omit Content-Type header to avoid CORS OPTIONS preflight');
     assert.equal(c1.status, 200);
     assert.equal(c1.data.itemCount, 2);
     assert.equal(c2.data.itemCount, 2);
+    c1.data.items.push({ id: 'mutated' });
+    assert.equal(c2.data.items.length, 1, 'Coalesced GET callers must receive isolated cloned data objects');
+
+    // 1b. A mutation invalidates in-flight GET dedup so a post-mutation GET never reuses a pre-mutation snapshot
+    const preMutGet = apiMod.cartApi.getCart();
+    const mutPromise = apiMod.cartApi.addItem({ variantId: 'v1', quantity: 1 });
+    const postMutGet = apiMod.cartApi.getCart();
+    await Promise.all([preMutGet, mutPromise, postMutGet]);
+    assert.equal(
+      cartGetCalls,
+      3,
+      `Expected post-mutation GET to bypass pre-mutation in-flight GET (total 3 calls), got ${cartGetCalls}`
+    );
+    postCalls = 0;
 
     // 2. Query params serialize cleanly skipping undefined/null
     const pRes = await apiMod.productsApi.getAll({ category: 'laptops', page: 2, brand: undefined, tag: null });
@@ -121,6 +135,9 @@ test('PERF2-02: apps/web/lib/auth-client.js deduplicates concurrent in-flight fe
     await new Promise((r) => setTimeout(r, 35));
     res.json({ id: 'u_dedup', email: 'test@aevo.com', fullName: 'Test User', role: 'CUSTOMER' });
   });
+  mockApp.post('/api/auth/logout', (req, res) => {
+    res.status(200).json({ ok: true });
+  });
 
   const srv = await startEphemeralServer(mockApp);
   const prevApiUrl = process.env.NEXT_PUBLIC_API_URL;
@@ -144,6 +161,17 @@ test('PERF2-02: apps/web/lib/auth-client.js deduplicates concurrent in-flight fe
     const p4 = await authClient.fetchProfile();
     assert.equal(profileCalls, 2);
     assert.equal(p4.status, 'ok');
+
+    // postLogout invalidates any in-flight fetchProfile promise so post-logout check never reuses stale session
+    const preLogout = authClient.fetchProfile();
+    const logoutPromise = authClient.postLogout();
+    const postLogout = authClient.fetchProfile();
+    await Promise.all([preLogout, logoutPromise, postLogout]);
+    assert.equal(
+      profileCalls,
+      4,
+      `Expected postLogout() to invalidate in-flight fetchProfile (4 total calls), got ${profileCalls}`
+    );
   } finally {
     if (prevApiUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
     else process.env.NEXT_PUBLIC_API_URL = prevApiUrl;

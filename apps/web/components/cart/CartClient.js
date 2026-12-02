@@ -69,16 +69,9 @@ export default function CartClient({ initialCart }) {
   }, [t]);
 
   useEffect(() => {
-    const hasLocalToken =
-      typeof window !== 'undefined' && Boolean(window.localStorage?.getItem('token'));
-    const shouldFetch = !initialCart || (hasLocalToken && !initialCart.userId);
-
-    if (!shouldFetch) {
-      broadcastCartCount(initialCart);
-      setLoading(false);
-      return undefined;
-    }
-
+    // Always re-sync cart from API on mount so Next.js 14 Client Router Cache
+    // never serves stale/empty cart snapshots or ghost items after checkout,
+    // while keeping initialCart rendered immediately to avoid skeleton flicker.
     let active = true;
     async function loadCart() {
       try {
