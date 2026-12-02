@@ -73,6 +73,37 @@ test('AI-OPT-01: Modular AI backend files exist (slim ai.routes.js < 220 lines) 
   };
 
   try {
+    // 0. Generic HTTP 400 bad payload MUST NOT trip cluster-wide 5-min Gemini cooldown
+    delete require.cache[require.resolve('../src/modules/ai/gemini.client')];
+    const replica0 = require('../src/modules/ai/gemini.client');
+    await replica0.resetGeminiCircuitBreaker();
+    global.fetch = async () => {
+      upstreamFetchCalls += 1;
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { message: 'Unable to process input image' } }),
+      };
+    };
+    const r400 = await replica0.callGeminiGenerateContent([{ text: 'Bad image' }]);
+    assert.equal(r400, null);
+    assert.equal(
+      await replica0.isGeminiCoolingDown(),
+      false,
+      'Generic HTTP 400 must NOT trigger global Gemini circuit-breaker cooldown'
+    );
+
+    // Restore 429 mock for shared cooldown verification
+    upstreamFetchCalls = 0;
+    global.fetch = async () => {
+      upstreamFetchCalls += 1;
+      return {
+        ok: false,
+        status: 429,
+        json: async () => ({ error: { message: 'Resource exhausted (429)' } }),
+      };
+    };
+
     // Replica 1 hits 429 -> writes shared cooldown to Redis/memory cache
     delete require.cache[require.resolve('../src/modules/ai/gemini.client')];
     const replica1 = require('../src/modules/ai/gemini.client');
@@ -282,4 +313,142 @@ test('AI-OPT-03: AiAssistantWidget extracts AiMarkdownRenderer, moves all React 
   assert.ok(aiSrc.includes('overscroll-contain'));
   assert.equal(aiSrc.includes('clearInterval(streamTimerRef'), false);
   assert.equal(aiSrc.includes('transition-all'), false);
+
+  // Verify AiMarkdownRenderer blocks javascript:/data:/protocol-relative XSS hrefs
+  const mdSrc = fs.readFileSync(mdPath, 'utf8');
+  assert.ok(
+    mdSrc.includes('sanitizeMarkdownHref'),
+    'AiMarkdownRenderer.js must sanitize markdown link hrefs via sanitizeMarkdownHref'
+  );
+  const fnMatch = mdSrc.match(/export function sanitizeMarkdownHref\([\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'Expected sanitizeMarkdownHref function definition in AiMarkdownRenderer.js');
+  const sanitizeMarkdownHref = new Function(`${fnMatch[0].replace('export ', '')}; return sanitizeMarkdownHref;`)();
+  assert.equal(sanitizeMarkdownHref('javascript:alert(1)'), null);
+  assert.equal(sanitizeMarkdownHref('java\tscript:alert(1)'), null);
+  assert.equal(sanitizeMarkdownHref('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(sanitizeMarkdownHref('//evil.com/phish'), null);
+  assert.equal(sanitizeMarkdownHref('/products/macbook-pro'), '/products/macbook-pro');
+  assert.equal(sanitizeMarkdownHref('https://aevo.io.vn/products'), 'https://aevo.io.vn/products');
+});
+
+test('AI-OPT-04: AI order tracking enforces owner/ADMIN auth (blocks IDOR) and visual search validates raster magic bytes', async () => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-jwt-secret-key-2026-safe';
+  const jwt = require('jsonwebtoken');
+  const prisma = require('../src/utils/prisma');
+  const esMod = require('../src/utils/elasticsearch');
+  const { invalidateAuthUserCache } = require('../src/middleware/auth');
+
+  const origOrderFindUnique = prisma.order.findUnique;
+  const origUserFindUnique = prisma.user.findUnique;
+  const origEsSync = esMod.ensureIndexSynced;
+  const origEsSearch = esMod.searchProductsWithElasticsearch;
+
+  prisma.user.findUnique = async ({ where }) => {
+    if (where?.id === 'u_victim') {
+      return { id: 'u_victim', email: 'victim@aevo.com', fullName: 'Victim User', role: 'CUSTOMER', isActive: true };
+    }
+    if (where?.id === 'u_attacker') {
+      return { id: 'u_attacker', email: 'attacker@aevo.com', fullName: 'Attacker User', role: 'CUSTOMER', isActive: true };
+    }
+    if (where?.id === 'u_admin_ai') {
+      return { id: 'u_admin_ai', email: 'admin@aevo.com', fullName: 'AEVO Admin', role: 'ADMIN', isActive: true };
+    }
+    return null;
+  };
+  prisma.order.findUnique = async ({ where }) => {
+    if (where?.orderNumber === 'AEVO-VICTIM99') {
+      return {
+        id: 'ord_victim',
+        orderNumber: 'AEVO-VICTIM99',
+        userId: 'u_victim',
+        status: 'SHIPPING',
+        totalAmount: 55000000,
+        paymentMethod: 'card',
+        createdAt: new Date('2026-03-01T00:00:00Z'),
+        items: [{ quantity: 1, productName: 'Secret RTX 5090 Workstation', variantName: '64GB', price: 55000000 }],
+        statusHistory: [],
+      };
+    }
+    return null;
+  };
+  esMod.ensureIndexSynced = async () => true;
+  esMod.searchProductsWithElasticsearch = async () => ({ products: [], total: 0 });
+
+  delete require.cache[require.resolve('../src/modules/ai/advisor.service')];
+  delete require.cache[require.resolve('../src/modules/ai/visual-search.service')];
+  delete require.cache[require.resolve('../src/modules/ai/ai.routes')];
+  const aiRoutes = require('../src/modules/ai/ai.routes');
+  const { extractImageBinaryMetadata } = require('../src/modules/ai/visual-search.service');
+
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  app.use('/api/ai', aiRoutes);
+  const srv = await startEphemeralServer(app);
+
+  const victimToken = jwt.sign({ id: 'u_victim', role: 'CUSTOMER' }, process.env.JWT_SECRET);
+  const attackerToken = jwt.sign({ id: 'u_attacker', role: 'CUSTOMER' }, process.env.JWT_SECRET);
+  const adminToken = jwt.sign({ id: 'u_admin_ai', role: 'ADMIN' }, process.env.JWT_SECRET);
+
+  try {
+    await Promise.all([
+      invalidateAuthUserCache('u_victim'),
+      invalidateAuthUserCache('u_attacker'),
+      invalidateAuthUserCache('u_admin_ai'),
+    ]);
+
+    // 1. Anonymous user cannot view victim's order
+    const anonRes = await fetch(`${srv.url}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Track order AEVO-VICTIM99', locale: 'en' }),
+    });
+    assert.equal(anonRes.status, 200);
+    const anonBody = await anonRes.json();
+    assert.equal(anonBody.reply.includes('Secret RTX 5090'), false, 'Anonymous caller must not receive order details');
+    assert.match(anonBody.reply, /Sign in/i);
+
+    // 2. Different logged-in customer cannot view victim's order (IDOR blocked)
+    const atkRes = await fetch(`${srv.url}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${attackerToken}` },
+      body: JSON.stringify({ message: 'Track order AEVO-VICTIM99', locale: 'en' }),
+    });
+    assert.equal(atkRes.status, 200);
+    const atkBody = await atkRes.json();
+    assert.equal(atkBody.reply.includes('Secret RTX 5090'), false, 'Other user must not receive victim order details');
+
+    // 3. Order owner and ADMIN can view order details
+    const ownerRes = await fetch(`${srv.url}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${victimToken}` },
+      body: JSON.stringify({ message: 'Track order AEVO-VICTIM99', locale: 'en' }),
+    });
+    const ownerBody = await ownerRes.json();
+    assert.ok(ownerBody.reply.includes('Secret RTX 5090'), 'Order owner must be able to track their own order');
+
+    const adminRes = await fetch(`${srv.url}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ message: 'Track order AEVO-VICTIM99', locale: 'en' }),
+    });
+    const adminBody = await adminRes.json();
+    assert.ok(adminBody.reply.includes('Secret RTX 5090'), 'ADMIN must be able to track orders');
+
+    // 4. Visual search magic-byte validation rejects non-raster SVG/garbage
+    const badMeta = extractImageBinaryMetadata('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
+    assert.equal(badMeta.isValidRaster, false);
+    const garbageMeta = extractImageBinaryMetadata('data:image/png;base64,bm90LWEtcG5n');
+    assert.equal(garbageMeta.isValidRaster, false);
+    const validJpegB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).toString('base64');
+    const goodMeta = extractImageBinaryMetadata(`data:image/jpeg;base64,${validJpegB64}`);
+    assert.equal(goodMeta.isValidRaster, true);
+    assert.equal(goodMeta.mimeType, 'image/jpeg');
+  } finally {
+    prisma.order.findUnique = origOrderFindUnique;
+    prisma.user.findUnique = origUserFindUnique;
+    esMod.ensureIndexSynced = origEsSync;
+    esMod.searchProductsWithElasticsearch = origEsSearch;
+    await srv.close();
+  }
 });

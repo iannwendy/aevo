@@ -136,9 +136,16 @@ async function callGeminiGenerateContent(
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       const errMsg = errBody?.error?.message || `HTTP ${res.status}`;
+      const errStatusText = String(errBody?.error?.status || '');
+      const errDetailsText = JSON.stringify(errBody?.error?.details || '');
       lastGeminiNote = errMsg;
+      // Only trigger global cluster-wide cooldown on auth/quota/rate-limit errors,
+      // NOT on generic HTTP 400 bad-request payloads (e.g., malformed user image bytes).
+      const isInvalidApiKey400 =
+        res.status === 400 &&
+        /API_KEY_INVALID|API key not valid/i.test(`${errStatusText} ${errMsg} ${errDetailsText}`);
       if (
-        res.status === 400 ||
+        isInvalidApiKey400 ||
         res.status === 401 ||
         res.status === 402 ||
         res.status === 403 ||
