@@ -180,7 +180,7 @@ The single-administrator suite (`admin@aevo.com`) combines a **Simple KPI Dashbo
 
 | # | Bonus Feature | Score | Key Implementation Details |
 | :-: | :--- | :-: | :--- |
-| **1** | **CI/CD Pipeline (GitHub Actions)** | **`+0.5`** | 4-stage pipeline ([`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml)):<br/>• **Stage 1 (`lint-and-validate`)**: Pure JS check (`0` `.ts/.tsx`), Prisma schema & **all 4 Docker Compose configs**, strict **Next.js ESLint (`0` warnings)**, and **14 offline unit suites (`49` tests)**.<br/>• **Stage 2 (`test-and-verify`, `15m` timeout)**: Live `postgres:16` + `redis:7`, catalog seed, Next.js build, Playwright Chromium, and automated E2E (`compliance`, Phases 1–4, `security`, `phase6`).<br/>• **Stage 3 (`docker-build`)**: Production multi-stage Docker builds (`Dockerfile.api`, `Dockerfile.web`).<br/>• **Stage 4 (`deploy`)**: Automated production rollout upon merge to `main`. |
+| **1** | **CI/CD Pipeline (GitHub Actions)** | **`+0.5`** | 4-stage pipeline ([`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml)):<br/>• **Stage 1 (`lint-and-validate`)**: Pure JS check (`0` `.ts/.tsx`), Prisma schema & **all 4 Docker Compose configs**, strict **Next.js ESLint (`0` warnings)**, and **14 offline unit suites (`50` tests)**.<br/>• **Stage 2 (`test-and-verify`, `15m` timeout)**: Live `postgres:16` + `redis:7`, catalog seed, Next.js build, Playwright Chromium, and automated E2E (`compliance`, Phases 1–4, `security`, `phase6`).<br/>• **Stage 3 (`docker-build`)**: Production multi-stage Docker builds (`Dockerfile.api`, `Dockerfile.web`).<br/>• **Stage 4 (`deploy`)**: Automated production rollout upon merge to `main`. |
 | **2** | **Microservices & Async Redis Messaging** | **`+0.5`** | **8 containers** (`web`, `api` `:3001`, `product-service` `:3002`, `order-service` `:3003`, `user-service` `:3004`, `elasticsearch` `:9200`, `redis` `:6379`, `db` `:5434`). Supports transparent reverse-proxy mode (`GATEWAY_PROXY_MODE=true`) with circuit-breaker & fallback, `EMBEDDED_CONSUMERS=false`, Redis Pub/Sub (`aevo:events:bus`) with **`SET NX` at-most-once deduplication**, `node:zlib` compression, and graceful `SIGTERM` draining. |
 | **3** | **AI-Powered Commerce Suite (`AEVO Intelligence v2`)** | **`+0.5`** | Modular 5-file backend (`ai.routes.js`, `gemini.client.js` with Redis-shared circuit-breaker, `intent.parser.js`, `advisor.service.js`, `visual-search.service.js`): multi-turn bilingual chatbot with Spec Comparison Tables, Setup Builder, live Discount/Loyalty/Order lookup, Quick Add to Cart, Visual Image Search (`POST /api/ai/image-search`), and pre-indexed LRU-cached Review Sentiment (`POST /api/ai/sentiment`). |
 | **4** | **Elasticsearch Search Engine** | **`+0.5`** | Dedicated search node (`:9200`) with **O(1) Edge-N-Gram prefix & bigram** BM25 multi-field ranking (`name^4`, `brand^3.5`, `tags^2.5`, `category^2`, `description^1`), **1D Levenshtein fuzzy tolerance** (`"macbok"` → `"MacBook"`), Redis `X-Cache` caching, **Official Elasticsearch 8.15.0** override (`docker-compose.elasticsearch.yml` with Query DSL + NDJSON `_bulk`), autocomplete, and live ES vs. PostgreSQL benchmark. |
@@ -225,7 +225,7 @@ Verified against **OWASP Top 10 (2021)** via `30` E2E security checks ([`securit
 | **Backend & Services (`apps/api`)** | Node.js 20, Express.js 4.19 (Pure JS), Socket.IO 4.7, Prisma ORM 5.13 (`20` models, `29` indexes), Passport.js (Google & Facebook OAuth 2.0), JWT, `bcryptjs`, `express-validator`, `helmet`, `nodemailer`, `node:zlib` (Brotli/Gzip), graceful `SIGTERM` draining |
 | **Database & Caching** | PostgreSQL 16 (`postgres:16-alpine`), Redis 7 (`redis:7-alpine` via `ioredis` for Lua rate limiting, read-through caching, auth user cache, Socket.IO bridge & Pub/Sub `SET NX` deduplication) |
 | **Search & AI Engine** | Dedicated Elasticsearch Node (`:9200` O(1) prefix/bigram BM25 + 1D Levenshtein + Official ES 8.15.0 dual-protocol), Google Gemini (Redis circuit-breaker) & Modular Bilingual Hardware AI Engine |
-| **DevOps, Scaling & QA** | Docker & Docker Compose (4 topologies + Nginx LB), GitHub Actions 4-stage CI/CD, `node:test` (`14` offline suites / `49` tests), Playwright E2E Browser Testing, Gitleaks |
+| **DevOps, Scaling & QA** | Docker & Docker Compose (4 topologies + Nginx LB), GitHub Actions 4-stage CI/CD, `node:test` (`14` offline suites / `50` tests), Playwright E2E Browser Testing, Gitleaks |
 
 ---
 
@@ -253,6 +253,7 @@ aevo/
 │   │   │   └── server.js              # Main API Gateway & Socket.IO entrypoint (:3001)
 │   │   └── test/                      # 14 offline unit suites (50 tests) + E2E & Playwright suites
 │   └── web/                           # Next.js 14 Storefront & Admin Control Panel (:3000)
+│       ├── .env.example               # Frontend local env template (matches API JWT_SECRET)
 │       ├── .eslintrc.json             # Strict next/core-web-vitals ESLint config (0 warnings)
 │       ├── app/                       # App Router pages ((storefront), admin, auth routes)
 │       ├── components/                # UI, Product, Checkout, AI Chatbot/Markdown, Admin & Layout components
@@ -272,6 +273,19 @@ aevo/
 ├── Readme.txt                         # Concise plain-text grading quick reference
 └── package.json                       # Cross-platform workspace scripts & monorepo config
 ```
+
+</details>
+
+<details>
+<summary><strong>Database Schema Overview (<code>20</code> Prisma Models &amp; <code>29</code> PostgreSQL Indexes)</strong></summary>
+
+| Domain | Prisma Models ([`apps/api/prisma/schema.prisma`](./apps/api/prisma/schema.prisma)) | Key Responsibilities |
+| :--- | :--- | :--- |
+| **Identity & Access** | `User`, `OAuthAccount`, `Address`, `PasswordResetToken` | Single-admin RBAC, social OAuth linking, multi-address book & single-use SHA-256 reset tokens |
+| **Catalog & Inventory** | `Category`, `Product`, `ProductImage`, `ProductVariant`, `ProductTag`, `ProductTagOnProduct` | 187 products, ≥ 2 SKU variants/product with independent stock, ≥ 3 studio images & SEO tags |
+| **Cart & Checkout** | `Cart`, `CartItem`, `Discount`, `DiscountUsage` | Real-time guest/member cart persistence & 5-char discount codes (max 10 atomic redemptions) |
+| **Orders & Payments** | `Order`, `OrderItem`, `OrderStatusHistory`, `Payment` | Atomic order creation, reverse-chronological status timeline & cancellation inventory rollback |
+| **Reviews & Loyalty** | `Review`, `LoyaltyTransaction` | Hybrid guest comments / member star ratings (Socket.IO) & 10% loyalty points ledger |
 
 </details>
 
