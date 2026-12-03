@@ -205,10 +205,9 @@ export default function ProductDetailClient({
       if (socket) {
         if (socket.connected) {
           socket.emit('leave-product', product.id);
-          socket.disconnect();
-        } else {
-          socket.off();
         }
+        socket.off();
+        socket.disconnect();
       }
     };
   }, [product?.id]);

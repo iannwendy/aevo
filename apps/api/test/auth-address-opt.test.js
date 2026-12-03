@@ -7,7 +7,12 @@
  * 3. Modular auth.service.js with atomic single-use password reset token consumption (no TOCTOU race)
  * 4. Transactional profile + default address update & hardened OAuth link cookie attributes
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -56,6 +61,21 @@ test('AUTH-OPT-01: vn-provinces-lite.js resolves all 34 provinces & formats addr
       city: 'tphcm',
     }),
     '45 Nguyễn Huệ, Thành phố Hồ Chí Minh'
+  );
+
+  // All 13 English "Special administrative region" (Đặc khu) ward labels must be preserved
+  assert.equal(
+    lite.isValidTwoTierWardLabel('Con Dao Special administrative region'),
+    true,
+    'isValidTwoTierWardLabel must accept English Đặc khu "Special administrative region" labels'
+  );
+  assert.equal(
+    lite.formatVnAddress({
+      address: '10 Tôn Đức Thắng',
+      ward: 'Phu Quoc Special administrative region',
+      city: 'An Giang',
+    }),
+    '10 Tôn Đức Thắng, Phu Quoc Special administrative region, Tỉnh An Giang'
   );
 });
 

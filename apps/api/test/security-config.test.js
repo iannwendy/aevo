@@ -9,12 +9,19 @@
  * 4. Short-TTL verified user auth cache + instant revocation helper on ban/update
  * 5. Sanitizer Date preservation + SSRF metadata/credentialed URL blocking in isSafeImageUrl
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 
 const ROOT_DIR = path.resolve(__dirname, '../../..');
 const API_DIR = path.join(ROOT_DIR, 'apps/api');
@@ -102,9 +109,8 @@ test('SEC-OPT-02: Next.js /admin middleware fails closed (403) when JWT_SECRET i
     .replace(/export const config[\s\S]*$/, 'module.exports = { middleware };');
 
   const tmpEvalFile = path.join(
-    API_DIR,
-    'test',
-    `.tmp-mw-eval-${crypto.randomBytes(4).toString('hex')}.cjs`
+    os.tmpdir(),
+    `.aevo-mw-eval-${crypto.randomBytes(4).toString('hex')}.cjs`
   );
   fs.writeFileSync(tmpEvalFile, transformed, 'utf8');
 
@@ -158,14 +164,24 @@ test('SEC-OPT-03: rateLimit isolates mounted routers by baseUrl+path, sets heade
   const { rateLimit } = require('../src/middleware/rateLimit');
 
   // 1. Sub-router isolation (/api/orders vs /api/reviews both mounted at path '/')
-  const ordersLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Orders limit' });
-  const reviewsLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Reviews limit' });
+  const testIp = `10.0.${crypto.randomInt(1, 250)}.${crypto.randomInt(1, 250)}`;
+  const ordersLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Orders limit', store: null });
+  const reviewsLimiter = rateLimit({ windowMs: 60_000, max: 2, message: 'Reviews limit', store: null });
 
-  function invokeMiddleware(mw, { ip = '10.0.0.1', baseUrl = '', reqPath = '/', body = {} } = {}) {
+  function invokeMiddleware(
+    mw,
+    { ip = testIp, baseUrl = '', reqPath = '/', routePath = null, body = {} } = {}
+  ) {
     return new Promise((resolve, reject) => {
       const headers = {};
       const listeners = {};
-      const req = { ip, baseUrl, path: reqPath, body };
+      const req = {
+        ip,
+        baseUrl,
+        path: reqPath,
+        ...(routePath ? { route: { path: routePath } } : {}),
+        body,
+      };
       const res = {
         statusCode: 200,
         set(k, v) {
@@ -262,6 +278,34 @@ test('SEC-OPT-03: rateLimit isolates mounted routers by baseUrl+path, sets heade
   assert.equal(repA.blocked, false);
   assert.equal(repB.blocked, false);
   assert.equal(repC.blocked, true, 'Expected 3rd request across replicas to be blocked via shared store');
+
+  // 3. Parameterized Express routes share 1 bucket via req.route.path (blocks brute-force bypass)
+  const paramLimiter = rateLimit({ windowMs: 60_000, max: 2, store: mockRedisStore });
+  const p1 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAA',
+    routePath: '/validate/:code',
+  });
+  const p2 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAB',
+    routePath: '/validate/:code',
+  });
+  const p3 = await invokeMiddleware(paramLimiter, {
+    ip: '10.0.0.15',
+    baseUrl: '/api/discounts',
+    reqPath: '/validate/AAAAC',
+    routePath: '/validate/:code',
+  });
+  assert.equal(p1.blocked, false);
+  assert.equal(p2.blocked, false);
+  assert.equal(
+    p3.blocked,
+    true,
+    'Parameterized route /validate/:code must enforce shared per-IP limit across distinct codes'
+  );
 });
 
 test('SEC-OPT-04: auth.js caches verified active user lookups and immediately revokes via invalidateAuthUserCache', async () => {

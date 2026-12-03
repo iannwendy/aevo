@@ -76,11 +76,17 @@ function rateLimit({
   max = 20,
   message = 'Too many requests, please try again later',
   keyGenerator,
+  routeKey,
   skipSuccessfulRequests = false,
   store = defaultRedisStore,
 } = {}) {
   return async (req, res, next) => {
-    const routePath = `${req.baseUrl || ''}${req.path || ''}`.replace(/\/+/g, '/') || '/';
+    const matchedPath =
+      typeof req.route?.path === 'string' ? req.route.path : req.path || '';
+    const routePath =
+      typeof routeKey === 'string' && routeKey.trim()
+        ? routeKey.trim()
+        : `${req.baseUrl || ''}${matchedPath}`.replace(/\/+/g, '/') || '/';
     const suffix = keyGenerator ? `:${keyGenerator(req)}` : '';
     const key = `${req.ip || 'unknown'}:${routePath}${suffix}`;
 

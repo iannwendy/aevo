@@ -48,6 +48,22 @@ function buildGreetingReply(language, user) {
 
 async function buildOrderTrackingReply(language, orderCode, user) {
   if (orderCode) {
+    if (!user?.id) {
+      return language === 'vi'
+        ? [
+            `### 🔒 Xác thực tài khoản để tra cứu đơn \`${orderCode}\``,
+            'Vì lý do bảo mật thông tin đơn hàng, vui lòng **[Đăng nhập](/login)** bằng tài khoản đã đặt hàng để tra cứu tiến trình xử lý và chi tiết hóa đơn.',
+            '',
+            '- Sau khi đăng nhập, bạn có thể nhập lại mã đơn ngay tại đây hoặc xem trong **[Lịch sử đơn hàng](/account/orders)**.',
+          ].join('\n')
+        : [
+            `### 🔒 Sign In Required to Track \`${orderCode}\``,
+            'To protect your order privacy, please **[Sign in](/login)** with the account used for this purchase before tracking order status or invoice details.',
+            '',
+            '- Once signed in, ask me again with your order code or open **[Order History](/account/orders)** directly.',
+          ].join('\n');
+    }
+
     let order = null;
     try {
       order = await prisma.order.findUnique({
@@ -64,18 +80,22 @@ async function buildOrderTrackingReply(language, orderCode, user) {
       order = null;
     }
 
-    if (!order) {
+    const canAccessOrder = Boolean(
+      order && (order.userId === user.id || user.role === 'ADMIN')
+    );
+
+    if (!canAccessOrder) {
       return language === 'vi'
         ? [
             `### 📦 Tra cứu đơn hàng \`${orderCode}\``,
-            `Mình chưa tìm thấy đơn hàng nào khớp với mã **\`${orderCode}\`** trên hệ thống.`,
+            `Mình chưa tìm thấy đơn hàng nào khớp với mã **\`${orderCode}\`** thuộc tài khoản của bạn.`,
             '',
             '- Vui lòng kiểm tra lại chính xác định dạng mã đơn (ví dụ: `AEVO-...` trong email xác nhận đơn hàng).',
             '- Bạn cũng có thể truy cập trực tiếp trang **[Lịch sử đơn hàng](/account/orders)** để tra cứu nhanh.',
           ].join('\n')
         : [
             `### 📦 Order Lookup \`${orderCode}\``,
-            `I could not find an order matching **\`${orderCode}\`** in our system.`,
+            `I could not find an order matching **\`${orderCode}\`** associated with your account.`,
             '',
             '- Please double-check the order reference from your confirmation email.',
             '- You can also track orders directly on the **[Order History](/account/orders)** page.',

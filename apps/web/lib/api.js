@@ -7,6 +7,30 @@ export const API_URL =
 
 const BASE_URL = `${API_URL}/api`;
 const inflightGets = new Map();
+let mutationEpoch = 0;
+
+function cloneResponseData(data) {
+  if (data === null || data === undefined || typeof data !== 'object') {
+    return data;
+  }
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(data);
+    } catch {
+      // Fall through to JSON clone
+    }
+  }
+  try {
+    return JSON.parse(JSON.stringify(data));
+  } catch {
+    return data;
+  }
+}
+
+function invalidateInflightGets() {
+  mutationEpoch += 1;
+  inflightGets.clear();
+}
 
 function buildUrl(path, params) {
   const fullPath = path.startsWith('http://') || path.startsWith('https://')
@@ -59,12 +83,21 @@ async function parseResponseBody(res) {
 
 async function executeRequest(method, path, data, config = {}) {
   const upperMethod = String(method || 'GET').toUpperCase();
+  const isMutation = upperMethod !== 'GET' && upperMethod !== 'HEAD';
   const url = buildUrl(path, config.params);
   const canDedup =
     upperMethod === 'GET' && !config.signal && !config.headers;
 
-  if (canDedup && inflightGets.has(url)) {
-    return inflightGets.get(url);
+  if (isMutation) {
+    invalidateInflightGets();
+  }
+
+  const dedupKey = `${mutationEpoch}:${url}`;
+  if (canDedup && inflightGets.has(dedupKey)) {
+    return inflightGets.get(dedupKey).then((result) => ({
+      ...result,
+      data: cloneResponseData(result.data),
+    }));
   }
 
   const headers = {
@@ -73,7 +106,7 @@ async function executeRequest(method, path, data, config = {}) {
   };
 
   let body;
-  if (data !== undefined && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+  if (data !== undefined && isMutation) {
     if (typeof FormData !== 'undefined' && data instanceof FormData) {
       body = data;
     } else if (typeof data === 'string') {
@@ -124,14 +157,21 @@ async function executeRequest(method, path, data, config = {}) {
         headers: res.headers,
       };
     } finally {
-      if (canDedup) {
-        inflightGets.delete(url);
+      if (canDedup && inflightGets.get(dedupKey) === promise) {
+        inflightGets.delete(dedupKey);
+      }
+      if (isMutation) {
+        invalidateInflightGets();
       }
     }
   })();
 
   if (canDedup) {
-    inflightGets.set(url, promise);
+    inflightGets.set(dedupKey, promise);
+    return promise.then((result) => ({
+      ...result,
+      data: cloneResponseData(result.data),
+    }));
   }
 
   return promise;

@@ -142,7 +142,7 @@ export default function VnAddressSelector({
       if (selectedProvince && city !== normalizedCity) {
         onChange({
           city: normalizedCity || 'Thành phố Hồ Chí Minh',
-          ward: isValidTwoTierWardLabel(ward) ? String(ward).trim() : '',
+          ward: String(ward || '').trim(),
           district: '',
         });
       }

@@ -8,6 +8,8 @@ function createGracefulShutdownHandler({
   io = null,
   prisma = null,
   redisClient = null,
+  closeRedis = null,
+  closeEventBus = null,
   name = 'aevo-api',
   exitFn = (code) => process.exit(code),
   forceTimeoutMs = 8000,
@@ -39,7 +41,17 @@ function createGracefulShutdownHandler({
         await prisma.$disconnect().catch(() => {});
       }
 
-      if (redisClient && redisClient.status === 'ready' && typeof redisClient.quit === 'function') {
+      if (typeof closeEventBus === 'function') {
+        await closeEventBus().catch(() => {});
+      }
+
+      if (typeof closeRedis === 'function') {
+        await closeRedis().catch(() => {});
+      } else if (
+        redisClient &&
+        redisClient.status === 'ready' &&
+        typeof redisClient.quit === 'function'
+      ) {
         await redisClient.quit().catch(() => {});
       }
     } finally {

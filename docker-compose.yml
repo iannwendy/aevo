@@ -46,8 +46,12 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-lite-latest}
       - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
+      - RESET_TOKEN_SECRET=${RESET_TOKEN_SECRET:-}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:3001}
+      # DO NOT MODIFY (NGHIÊM CẤM TỰ Ý SỬA): Google OAuth production credentials are
+      # managed directly in GCE /opt/aevo/.env. Keep these passthrough vars intact;
+      # Thuận (@Thuannnnnnnnn) and contributors must NOT touch OAuth config/env without @iannwendy approval.
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - FACEBOOK_APP_ID=${FACEBOOK_APP_ID:-}
@@ -113,7 +117,9 @@ services:
       - INSTANCE_ID=order-service-1
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
+      - RESET_TOKEN_SECRET=${RESET_TOKEN_SECRET:-}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -147,7 +153,16 @@ services:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/aevo
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET=${JWT_SECRET:-local-docker-dev-only-change-me}
+      - RESET_TOKEN_SECRET=${RESET_TOKEN_SECRET:-}
       - CLIENT_URL=${CLIENT_URL:-http://localhost:3000}
+      - API_URL=${API_URL:-http://localhost:3001}
+      # DO NOT MODIFY (NGHIÊM CẤM TỰ Ý SỬA): Google OAuth production credentials are
+      # managed directly in GCE /opt/aevo/.env. Keep these passthrough vars intact;
+      # Thuận (@Thuannnnnnnnn) and contributors must NOT touch OAuth config/env without @iannwendy approval.
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - FACEBOOK_APP_ID=${FACEBOOK_APP_ID:-}
+      - FACEBOOK_APP_SECRET=${FACEBOOK_APP_SECRET:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_SECURE=${SMTP_SECURE:-false}

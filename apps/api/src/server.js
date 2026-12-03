@@ -14,6 +14,7 @@ const {
   redisClient,
   getRedisStatus,
   initSocketRedisBridge,
+  closeRedis,
 } = require('./utils/redis');
 const { registerGracefulShutdown } = require('./utils/shutdown');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
@@ -21,7 +22,7 @@ const { createCompressionMiddleware } = require('./middleware/compression');
 const { passport } = require('./config/passport');
 const { isAllowedOrigin } = require('./config/origins');
 const { sanitizeRequest } = require('./utils/security');
-const { initEventBus } = require('./utils/eventBus');
+const { initEventBus, closeEventBus } = require('./utils/eventBus');
 const {
   registerAllDomainConsumers,
   shouldRegisterEmbeddedConsumers,
@@ -188,6 +189,8 @@ registerGracefulShutdown({
   io,
   prisma,
   redisClient,
+  closeRedis,
+  closeEventBus,
   name: 'api-gateway',
 });
 

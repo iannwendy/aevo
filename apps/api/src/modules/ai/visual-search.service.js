@@ -8,6 +8,13 @@ const {
   callGeminiGenerateContent,
 } = require('./gemini.client');
 
+const ALLOWED_VISION_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const FORMAT_TO_MIME = {
+  png: 'image/png',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+};
+
 function extractImageBinaryMetadata(imageBase64 = '') {
   const raw = String(imageBase64 || '').trim();
   let mimeType = 'image/png';
@@ -29,6 +36,7 @@ function extractImageBinaryMetadata(imageBase64 = '') {
   let width = 0;
   let height = 0;
   let format = mimeType.split('/')[1] || 'unknown';
+  let detectedRasterFormat = null;
 
   if (
     buffer.length >= 24 &&
@@ -38,16 +46,19 @@ function extractImageBinaryMetadata(imageBase64 = '') {
     buffer[3] === 0x47
   ) {
     format = 'png';
+    detectedRasterFormat = 'png';
     width = buffer.readUInt32BE(16);
     height = buffer.readUInt32BE(20);
-  } else if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+  } else if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     format = 'jpeg';
+    detectedRasterFormat = 'jpeg';
   } else if (
     buffer.length >= 12 &&
     buffer.toString('ascii', 0, 4) === 'RIFF' &&
     buffer.toString('ascii', 8, 12) === 'WEBP'
   ) {
     format = 'webp';
+    detectedRasterFormat = 'webp';
   }
 
   let byteSum = 0;
@@ -58,10 +69,12 @@ function extractImageBinaryMetadata(imageBase64 = '') {
     samples += 1;
   }
   const avgByte = samples > 0 ? Math.round(byteSum / samples) : 128;
+  const detectedMimeType = detectedRasterFormat ? FORMAT_TO_MIME[detectedRasterFormat] : null;
 
   return {
     format,
-    mimeType,
+    mimeType: detectedMimeType || mimeType,
+    isValidRaster: Boolean(detectedRasterFormat && buffer.length >= 12),
     byteSize: buffer.length,
     width: width || 800,
     height: height || 600,
@@ -116,10 +129,16 @@ async function runVisualImageSearch(body = {}) {
   let visionEngine = 'aevo-vision-search-v1';
   let geminiVisionData = null;
 
-  if (imageBase64 && isGeminiConfigured() && !(await isGeminiCoolingDown())) {
+  if (
+    imageBase64 &&
+    imageMeta.isValidRaster &&
+    ALLOWED_VISION_MIME_TYPES.has(imageMeta.mimeType) &&
+    isGeminiConfigured() &&
+    !(await isGeminiCoolingDown())
+  ) {
     const raw = String(imageBase64).trim();
     const dataUrlMatch = raw.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-    const mimeType = dataUrlMatch ? dataUrlMatch[1].toLowerCase() : imageMeta.mimeType || 'image/png';
+    const mimeType = imageMeta.mimeType;
     const base64Payload = dataUrlMatch ? dataUrlMatch[2] : raw;
 
     const visionPrompt = `Analyze this computer hardware product image (context/filename hint: "${combinedCue}"). Return a JSON object with:

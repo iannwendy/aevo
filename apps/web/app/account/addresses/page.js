@@ -16,6 +16,7 @@ import VnAddressSelector, {
   findMatchingProvince,
   findMatchingWard,
   formatVnAddress,
+  preloadVnAdminIndex,
 } from '../../../components/address/VnAddressSelector';
 import { fetchProfile } from '../../../lib/auth-client';
 import { addressesApi } from '../../../lib/api';
@@ -76,6 +77,10 @@ export default function AddressesPage() {
     };
   }, [loadAddresses]);
 
+  useEffect(() => {
+    preloadVnAdminIndex().catch(() => {});
+  }, []);
+
   const handleOpenCreate = () => {
     setEditingId(null);
     setFormData({
@@ -95,12 +100,20 @@ export default function AddressesPage() {
         ? 'Phường Bến Thành'
         : matchedProvince?.wards?.[0]?.name || matchedProvince?.firstWard || 'Phường Bến Thành';
 
+    const rawWard = String(addr.ward || '').trim();
+    const isLegacyDistrict = /^(Quận|Huyện|Thị xã|District)\b/i.test(rawWard);
+    const resolvedWard = matchedWard
+      ? matchedWard.name
+      : rawWard && !isLegacyDistrict
+      ? rawWard
+      : defaultWardForProvince;
+
     setEditingId(addr.id);
     setFormData({
       fullName: addr.fullName || '',
       phone: addr.phone || '',
       address: addr.address || '',
-      ward: matchedWard ? matchedWard.name : defaultWardForProvince,
+      ward: resolvedWard,
       district: '',
       city: matchedProvince ? matchedProvince.name : 'Thành phố Hồ Chí Minh',
       isDefault: Boolean(addr.isDefault),

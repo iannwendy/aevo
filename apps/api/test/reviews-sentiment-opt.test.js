@@ -10,7 +10,14 @@
  * 3. REV-OPT-03: Pre-indexed token/phrase sentiment engine + bounded LRU memoization eliminating substring
  *    aspect false-positives ('typing' != 'pin', 'frame' != 'ram', 'chips' != 'ips') while preserving AI-03 parity.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const eventBusMod = require.cache[require.resolve('../src/utils/eventBus')]?.exports;
+  if (eventBusMod?.closeEventBus) await eventBusMod.closeEventBus();
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -361,4 +368,18 @@ test('REV-OPT-03: Pre-indexed sentiment engine eliminates false-positive substri
     elapsedMs < 50,
     `Expected 2,000 memoized/indexed analyzeReviewSentiment calls in < 50ms, took ${elapsedMs.toFixed(2)}ms`
   );
+
+  // 6. Client ProductReviewsSection Unicode word-boundary negation regex handles Vietnamese diacritics ("không tệ", "chẳng tệ")
+  const reviewsCompSrc = fs.readFileSync(
+    path.join(WEB_DIR, 'components/product/ProductReviewsSection.js'),
+    'utf8'
+  );
+  const negNegMatch = reviewsCompSrc.match(/const NEGATED_NEG_PATTERN =\s*([\s\S]*?);/);
+  const negPosMatch = reviewsCompSrc.match(/const NEGATED_POS_PATTERN =\s*([\s\S]*?);/);
+  assert.ok(negNegMatch && negPosMatch, 'Expected NEGATED_NEG_PATTERN and NEGATED_POS_PATTERN in ProductReviewsSection.js');
+  const negNegRegex = new Function(`return ${negNegMatch[1]};`)();
+  const negPosRegex = new Function(`return ${negPosMatch[1]};`)();
+  assert.equal(negNegRegex.test('Máy dùng không tệ chút nào'), true, '"không tệ" must match NEGATED_NEG_PATTERN');
+  assert.equal(negNegRegex.test('Hiệu năng chẳng tệ'), true, '"chẳng tệ" must match NEGATED_NEG_PATTERN');
+  assert.equal(negPosRegex.test('Màn hình không tốt lắm'), true, '"không tốt" must match NEGATED_POS_PATTERN');
 });

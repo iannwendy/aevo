@@ -90,22 +90,15 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
   }, []);
 
   useEffect(() => {
-    const hasLocalToken =
-      typeof window !== 'undefined' && Boolean(window.localStorage?.getItem('token'));
-    const needsProfileFetch = !initialUser;
-    const needsCartFetch = !initialCart || (hasLocalToken && !initialCart.userId);
-
-    if (!needsProfileFetch && !needsCartFetch) {
-      setLoading(false);
-      return undefined;
-    }
-
+    // Always re-sync profile & cart on mount so Next.js 14 Client Router Cache
+    // never displays stale totals, addresses, loyalty balances, or ghost items.
     let active = true;
     async function loadCheckoutState() {
       try {
+        if (!initialCart) setLoading(true);
         const [profRes, cartRes] = await Promise.all([
-          needsProfileFetch ? fetchProfile() : Promise.resolve(null),
-          needsCartFetch ? cartApi.getCart() : Promise.resolve(null),
+          fetchProfile(),
+          cartApi.getCart(),
         ]);
         if (!active) return;
 
@@ -125,10 +118,19 @@ export default function CheckoutClient({ initialUser = null, initialCart = null 
             setDistrict('');
             setCity((prev) => (matchedProv ? matchedProv.name : prev || 'Thành phố Hồ Chí Minh'));
           }
+        } else if (profRes?.status === 'unauthenticated') {
+          setUser(null);
         }
 
         if (cartRes?.data) {
           setCart(cartRes.data);
+          if (typeof window !== 'undefined') {
+            const count =
+              typeof cartRes.data?.itemCount === 'number'
+                ? cartRes.data.itemCount
+                : (cartRes.data?.items || []).reduce((s, i) => s + (i.quantity || 0), 0);
+            window.dispatchEvent(new CustomEvent('aevo:cart-updated', { detail: { count } }));
+          }
         }
       } catch (err) {
         console.error('Failed to initialize checkout:', err);

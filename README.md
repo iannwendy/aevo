@@ -27,7 +27,7 @@
 
 <div align="center">
 
-| **187** | **8** | **20 / 29** | **49 / 49** | **0** | **`-116 kB`** |
+| **187** | **8** | **20 / 29** | **50 / 50** | **0** | **`-116 kB`** |
 | :---: | :---: | :---: | :---: | :---: | :---: |
 | Curated Hardware Products | Dockerized Services | Prisma Models / SQL Indexes | Offline Unit Tests (`14` Suites) | ESLint Warnings (`70` Web Files) | `/admin` First Load JS Saved |
 
@@ -198,7 +198,7 @@ The single-administrator suite (`admin@aevo.com`) combines a **Simple KPI Dashbo
 | **Checkout & Account Address Selector** | Eager 814 KB JSON | **Dynamic chunk** | **`-73 to -77 kB`** First Load JS (lazy VN wards index) |
 | **All 18 Main Storefront & Auth Routes** | Axios bundle | **Native `fetch`** | **`-18 to -19 kB`** per route + GET dedup & 0 GET preflight |
 | **Sentiment Analysis (2,000 cached calls)** | `~13–17 ms` | **`< 4 ms`** | **~10× faster** LRU lookup before Unicode regex |
-| **Code Quality & Security Gates** | Unlinted | **Automated CI** | **`0`** ESLint warnings (`70` files) · **`49/49`** unit tests · **`0`** Gitleaks |
+| **Code Quality & Security Gates** | Unlinted | **Automated CI** | **`0`** ESLint warnings (`70` files) · **`50/50`** unit tests · **`0`** Gitleaks |
 
 ### 6.2. Full-Stack Optimization Pillars
 
@@ -251,7 +251,7 @@ aevo/
 │   │   │   ├── modules/               # Domain modules (auth, products, orders, cart, modular ai/, search, analytics, admin...)
 │   │   │   ├── utils/                 # Redis client, EventBus (SET NX), Elasticsearch BM25, Sentiment, Mailer, shutdown.js
 │   │   │   └── server.js              # Main API Gateway & Socket.IO entrypoint (:3001)
-│   │   └── test/                      # 14 offline unit suites (49 tests) + E2E & Playwright suites
+│   │   └── test/                      # 14 offline unit suites (50 tests) + E2E & Playwright suites
 │   └── web/                           # Next.js 14 Storefront & Admin Control Panel (:3000)
 │       ├── .eslintrc.json             # Strict next/core-web-vitals ESLint config (0 warnings)
 │       ├── app/                       # App Router pages ((storefront), admin, auth routes)
@@ -281,23 +281,23 @@ aevo/
 
 ### Option 1: One-Command Docker Compose (Recommended — Full 8-Container Stack)
 
-Boots all 8 containers, pushes the Prisma schema, and seeds the 187-product hardware catalog automatically:
+Boots all 8 containers, pushes the Prisma schema, and seeds the 187-product hardware catalog automatically — **no `.env` file required** for local evaluation:
 
 ```bash
 # 1. Clone the repository
 git clone https://github.com/iannwendy/aevo.git
 cd aevo
 
-# 2. Initialize environment variables from the secret-free template
-cp .env.example .env
-
-# 3. Build and launch all 8 containers
-docker compose up -d --build
+# 2. Build and launch all 8 containers with a single command
+docker compose up -d
 # (shortcut: npm run docker:up)
 
-# 4. Verify container health
+# 3. Verify container health
 docker compose ps
 ```
+
+> [!NOTE]
+> Safe local defaults are pre-configured in `docker-compose.yml` so `docker compose up -d` works immediately on macOS, Linux, and Windows. To enable live Google/Facebook OAuth, real SMTP emails, or Gemini Vision API (or in production), copy `.env.example` to `.env` and fill in your credentials before running `docker compose up -d --build`.
 
 > [!TIP]
 > **Local Service URLs once running:**
@@ -328,10 +328,18 @@ curl -i http://localhost:3001/health
 
 ### Option 3: Local Development (Node.js 20+ & npm Workspaces)
 
+When running outside Docker, both `apps/api/.env` and `apps/web/.env.local` must define the **same** `JWT_SECRET` (Next.js `/admin` middleware fails closed with `403` if `JWT_SECRET` is missing):
+
 ```bash
 npm install
 docker compose up -d db redis
-cp .env.example .env
+
+# Create workspace env files and set the SAME generated JWT_SECRET in both:
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+# Generate a secret with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Paste that secret into JWT_SECRET= in BOTH apps/api/.env and apps/web/.env.local
+
 npm run db:generate && npm run db:push && npm run db:seed
 npm run dev
 ```
@@ -364,7 +372,7 @@ npm run dev
 | `npm run docker:scale:up` | Scaling | Start 2 stateless API replicas behind Nginx `least_conn` LB |
 | `npm run docker:microservices:up` | Microservices | Start API Gateway proxy mode with Redis `SET NX` dedup |
 | `npm run docker:elasticsearch:up` | Search | Start Official Elasticsearch 8.15.0 single-node override |
-| `npm run test:unit:all` | Offline QA | Run all `14` offline unit & optimization suites (`49` tests) |
+| `npm run test:unit:all` | Offline QA | Run all `14` offline unit & optimization suites (`50` tests) |
 | `npm run test:compliance` · `test:phase6` · `test:ux-ui` | Live E2E | Run compliance (`COMP-01..18`), Phase 6 bonus, and Playwright UX suites |
 | `npm run test:perf-seo` · `npm run test:120fps` | Perf E2E | Run Core Web Vitals/SEO and 120 FPS motion verification suites |
 
@@ -438,7 +446,7 @@ All test suites live in [`apps/api/test/`](./apps/api/test). Offline gates run w
 
 ```bash
 # ── Offline Quality & Optimization Gates (zero DB / Redis required) ──────────
-npm run test:unit:all          # 14 offline unit suites (49 tests)
+npm run test:unit:all          # 14 offline unit suites (50 tests)
 npm run lint:web               # Strict Next.js ESLint check (0 errors, 0 warnings across 70 files)
 
 # ── Live Full-Stack & Playwright Browser E2E Suites ──────────────────────────
@@ -483,9 +491,10 @@ node apps/api/test/security.e2e.js
    - Keep `apps/api` and `apps/web` **100% pure JavaScript** (`0` `.ts`/`.tsx` files).
    - Never hardcode credentials or API keys; update `.env.example` when introducing new variables and verify with `gitleaks protect --staged`.
    - Maintain single-admin boundaries (`admin@aevo.com`) and zero regressions across existing `data-testid` selectors.
+   - **STRICTLY DO NOT TOUCH GOOGLE OAUTH (`NGHIÊM CẤM THUẬN / @Thuannnnnnnnn TỰ Ý FIX/SỬA`):** Google OAuth on production (`https://aevo.io.vn`) is already enabled and managed directly in GCE `/opt/aevo/.env`. Do **not** modify Google OAuth credentials, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` passthrough in `docker-compose*.yml`, `apps/api/src/config/passport.js`, or OAuth callback/routes without explicit approval from the repo owner (`@iannwendy`).
 3. **Pre-PR Verification**:
    ```bash
-   npm run test:unit:all   # All 14 offline unit suites (49 tests) must pass
+   npm run test:unit:all   # All 14 offline unit suites (50 tests) must pass
    npm run lint:web        # 0 ESLint errors and 0 warnings across apps/web
    ```
 4. **Pull Request & CI**: Open a PR targeting `main`, request team code review, and confirm all GitHub Actions checks (**Validate Schema & Compliance**, **Verify Docker Container Builds**, **Build & Run E2E Test Suites**) are green before merging.
@@ -499,7 +508,8 @@ node apps/api/test/security.e2e.js
 | **Port already in use (`3000`, `3001`, `5434`, `6379`, `9200`)** | Stop conflicting local services or run `npm run docker:down` before restarting the stack. |
 | **Prisma Client out of sync after pulling schema updates** | Run `npm run db:generate && npm run db:push` (or rebuild API container with `docker compose up -d --build api`). |
 | **Elasticsearch results empty or stale after bulk edits** | Trigger a full index rebuild via `curl -X POST http://localhost:3001/api/search/reindex`. |
-| **Running tests without Docker, PostgreSQL, or Redis** | Run `npm run test:unit:all` — all 14 unit suites (`49` tests) run 100% offline with zero external dependencies. |
+| **Running tests without Docker, PostgreSQL, or Redis** | Run `npm run test:unit:all` — all 14 unit suites (`50` tests) run 100% offline with zero external dependencies. |
+| **`/admin` returns `403 Forbidden` during local non-Docker `npm run dev`** | Copy `apps/web/.env.example` to `apps/web/.env.local` and set `JWT_SECRET` to the exact same value as `apps/api/.env`, then restart `npm run dev`. |
 | **Missing `GEMINI_API_KEY`, OAuth, or SMTP credentials** | All third-party integrations are optional: AI auto-falls back to the built-in Hardware Advisor RAG, OAuth returns `503` gracefully, and SMTP logs previews to console. |
 
 ---

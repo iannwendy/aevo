@@ -11,7 +11,12 @@
  * 3. ANA-OPT-03: apps/web/app/admin/page.js dynamically imports tree-shaken recharts-bar-bundle.js
  *    (eliminating synchronous Recharts from First Load JS) while preserving COMP-18 & FPS-08 invariants.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -361,6 +366,26 @@ test('ANA-OPT-02: GET /api/analytics/advanced uses SQL $queryRaw aggregations (0
     assert.equal(res2.status, 200);
     assert.equal(res2.headers.get('x-cache'), 'HIT');
     assert.equal(rawSqlCalls, callsAfterMiss, 'Expected 0 SQL queries on cached /advanced HIT');
+
+    // Invalid custom startDate must fall back gracefully instead of throwing RangeError (500)
+    const invalidCustomRes = await fetch(
+      `${srv.url}/api/analytics/advanced?period=custom&startDate=invalid&endDate=not-a-date`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(
+      invalidCustomRes.status,
+      200,
+      'Invalid custom startDate/endDate must not throw 500 RangeError'
+    );
+
+    // UTC boundary check: resolveAnalyticsDateRange({ period: 'year' }) must start on Jan 1 00:00:00.000Z
+    const { resolveAnalyticsDateRange } = require('../src/modules/analytics/analytics.service');
+    const yearRange = resolveAnalyticsDateRange({ period: 'year' });
+    assert.equal(
+      yearRange.start.toISOString(),
+      `${yearRange.now.getUTCFullYear()}-01-01T00:00:00.000Z`,
+      'period=year must start at exact UTC Jan 1 00:00:00.000Z regardless of server local timezone'
+    );
   } finally {
     prisma.user.findUnique = origUserFindUnique;
     prisma.order.findMany = origOrderFindMany;

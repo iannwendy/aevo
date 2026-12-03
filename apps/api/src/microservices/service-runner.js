@@ -18,9 +18,9 @@ const { isAllowedOrigin } = require('../config/origins');
 const { sanitizeRequest } = require('../utils/security');
 const { errorHandler, notFoundHandler } = require('../middleware/errorHandler');
 const { createCompressionMiddleware } = require('../middleware/compression');
-const { INSTANCE_ID, redisClient, getRedisStatus } = require('../utils/redis');
+const { INSTANCE_ID, redisClient, getRedisStatus, closeRedis } = require('../utils/redis');
 const { registerGracefulShutdown } = require('../utils/shutdown');
-const { EVENT_CHANNEL, getEventHistory } = require('../utils/eventBus');
+const { EVENT_CHANNEL, getEventHistory, closeEventBus } = require('../utils/eventBus');
 const { registerAllDomainConsumers } = require('./domain-consumers');
 const {
   ES_INDEX_NAME,
@@ -43,6 +43,7 @@ const PORT = Number(process.env.PORT || DEFAULT_PORTS[SERVICE_ROLE] || 3002);
 async function startElasticsearchNode() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     cors({
@@ -177,12 +178,13 @@ async function startElasticsearchNode() {
   const server = app.listen(PORT, () => {
     console.log(`[elasticsearch] Search engine node listening on port ${PORT}`);
   });
-  registerGracefulShutdown({ server, prisma, redisClient, name: 'elasticsearch' });
+  registerGracefulShutdown({ server, prisma, redisClient, closeRedis, closeEventBus, name: 'elasticsearch' });
 }
 
 async function startDomainMicroservice() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     cors({
@@ -222,6 +224,8 @@ async function startDomainMicroservice() {
     app.use('/api/cart', cartRoutes);
     app.use('/api/discounts', discountRoutes);
   } else if (SERVICE_ROLE === 'user-service') {
+    const { passport } = require('../config/passport');
+    app.use(passport.initialize());
     const authRoutes = require('../modules/auth/auth.routes');
     const userRoutes = require('../modules/users/users.routes');
     const loyaltyRoutes = require('../modules/loyalty/loyalty.routes');
@@ -258,7 +262,7 @@ async function startDomainMicroservice() {
   const server = app.listen(PORT, () => {
     console.log(`[microservice:${SERVICE_ROLE}] running on port ${PORT} (instance: ${INSTANCE_ID})`);
   });
-  registerGracefulShutdown({ server, prisma, redisClient, name: SERVICE_ROLE });
+  registerGracefulShutdown({ server, prisma, redisClient, closeRedis, closeEventBus, name: SERVICE_ROLE });
 }
 
 if (SERVICE_ROLE === 'elasticsearch') {

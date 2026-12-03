@@ -8,7 +8,12 @@
  *    while preserving 100% SSR & i18n.e2e.js compatibility
  * 4. O(1) pre-flattened dictionary lookup performance
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -216,6 +221,16 @@ test('HOME-OPT-03: I18n splits shared/en/vi modules, removes static dual-diction
   assert.ok(
     providerSrc.includes("import('./vi')"),
     "lib/i18n/index.js should lazy-load './vi' dictionary chunk"
+  );
+  const setLocaleBlock = providerSrc.slice(
+    providerSrc.indexOf('const setLocale = useCallback'),
+    providerSrc.indexOf('const toggleLocale = useCallback')
+  );
+  assert.ok(
+    setLocaleBlock.includes('setLocaleState(normalized)') &&
+      setLocaleBlock.indexOf('setLocaleState(normalized)') <
+        setLocaleBlock.indexOf('loadViDictionary()'),
+    'lib/i18n/index.js must update locale synchronously before async loadViDictionary() so rapid en->vi->en toggles never race'
   );
 
   const layoutSrc = fs.readFileSync(path.join(WEB_DIR, 'app/layout.js'), 'utf8');

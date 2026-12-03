@@ -30,7 +30,23 @@ const FORWARDED_REQ_HEADERS = [
   'accept-language',
   'user-agent',
   'x-forwarded-for',
+  'x-forwarded-proto',
+  'x-forwarded-host',
   'x-request-id',
+];
+
+const FORWARDED_RES_HEADERS = [
+  'content-type',
+  'location',
+  'cache-control',
+  'retry-after',
+  'x-cache',
+  'x-ratelimit-limit',
+  'x-ratelimit-remaining',
+  'x-ratelimit-reset',
+  'vary',
+  'etag',
+  'x-microservice-name',
 ];
 
 function isGatewayProxyEnabled() {
@@ -65,18 +81,41 @@ function createGatewayProxyMiddleware({
       }
     }
 
-    const hasBody =
-      req.method !== 'GET' &&
-      req.method !== 'HEAD' &&
-      req.body !== undefined &&
-      (typeof req.body === 'string' || Object.keys(req.body || {}).length > 0);
-    const serializedBody = hasBody
-      ? typeof req.body === 'string'
-        ? req.body
-        : JSON.stringify(req.body)
-      : undefined;
-    if (serializedBody && !reqHeaders['content-type']) {
-      reqHeaders['content-type'] = 'application/json';
+    // Propagate true client IP & protocol so downstream microservices enforce
+    // per-client rate limits and Secure cookie attributes behind TLS proxies.
+    const clientIp = req.ip || req.socket?.remoteAddress || '';
+    const existingXff = reqHeaders['x-forwarded-for']
+      ? String(reqHeaders['x-forwarded-for']).trim()
+      : '';
+    if (clientIp) {
+      const lastHop = existingXff ? existingXff.split(',').pop().trim() : '';
+      reqHeaders['x-forwarded-for'] = !existingXff
+        ? clientIp
+        : lastHop === clientIp
+        ? existingXff
+        : `${existingXff}, ${clientIp}`;
+    }
+    if (!reqHeaders['x-forwarded-proto']) {
+      reqHeaders['x-forwarded-proto'] = req.protocol || 'http';
+    }
+
+    const canHaveBody = req.method !== 'GET' && req.method !== 'HEAD';
+    let serializedBody;
+    if (canHaveBody && req.body !== undefined && req.body !== null) {
+      if (typeof req.body === 'string' || Buffer.isBuffer(req.body)) {
+        serializedBody = req.body;
+        if (!reqHeaders['content-type']) {
+          reqHeaders['content-type'] = 'application/json';
+        }
+      } else if (typeof req.body === 'object' && Object.keys(req.body).length > 0) {
+        // Express body parsers (json / urlencoded) already parsed req.body into an object,
+        // so transmit JSON with an explicit application/json Content-Type.
+        serializedBody = JSON.stringify(req.body);
+        reqHeaders['content-type'] = 'application/json';
+      }
+    }
+    if (serializedBody === undefined) {
+      delete reqHeaders['content-type'];
     }
 
     for (const baseUrl of candidateUrls) {
@@ -100,15 +139,18 @@ function createGatewayProxyMiddleware({
         clearTimeout(timer);
         timer = null;
 
-        // Treat upstream 502/503/504 as transient gateway outages -> try fallback
-        if (upstream.status === 502 || upstream.status === 503 || upstream.status === 504) {
+        // Treat only 502/504 (and network/abort errors) as transient gateway outages.
+        // Business 503 responses (e.g., unconfigured OAuth) pass through without tripping cooldown.
+        if (upstream.status === 502 || upstream.status === 504) {
           continue;
         }
 
-        const contentType = upstream.headers.get('content-type');
-        if (contentType) res.setHeader('Content-Type', contentType);
-        const cacheHdr = upstream.headers.get('x-cache');
-        if (cacheHdr) res.setHeader('X-Cache', cacheHdr);
+        for (const hName of FORWARDED_RES_HEADERS) {
+          const val = upstream.headers.get(hName);
+          if (val !== null) {
+            res.setHeader(hName, val);
+          }
+        }
         const upstreamInstance = upstream.headers.get('x-instance-id');
         if (upstreamInstance) res.setHeader('X-Upstream-Instance', upstreamInstance);
 
@@ -124,8 +166,10 @@ function createGatewayProxyMiddleware({
 
         res.setHeader('X-Gateway-Routed-To', serviceName);
         res.setHeader('X-Gateway-Mode', 'proxy');
-        res.setHeader('X-Upstream-Url', baseUrl);
 
+        if (upstream.status === 204 || upstream.status === 304) {
+          return res.status(upstream.status).end();
+        }
         const bodyBuf = Buffer.from(await upstream.arrayBuffer());
         return res.status(upstream.status).send(bodyBuf);
       } catch {

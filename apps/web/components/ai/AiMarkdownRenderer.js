@@ -2,6 +2,24 @@
 
 import Link from 'next/link';
 
+export function sanitizeMarkdownHref(rawHref) {
+  const href = String(rawHref || '').trim();
+  if (!href) return null;
+  if (/[\u0000-\u001f\u007f]/.test(href)) return null;
+  if (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\')) {
+    return href;
+  }
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 // Balance unclosed ** or ` tokens during live word-by-word streaming so raw syntax never flickers
 export function normalizeStreamingInlineText(raw = '') {
   let text = String(raw || '');
@@ -29,10 +47,28 @@ export function renderInlineFormatting(rawText, keyPrefix = 'inline') {
     if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
       const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (match) {
+        const safeHref = sanitizeMarkdownHref(match[2]);
+        if (!safeHref) {
+          return <span key={key}>{match[1]}</span>;
+        }
+        const isExternal = safeHref.startsWith('http://') || safeHref.startsWith('https://');
+        if (isExternal) {
+          return (
+            <a
+              key={key}
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium underline underline-offset-2 hover:opacity-80 transition-opacity"
+            >
+              {match[1]}
+            </a>
+          );
+        }
         return (
           <Link
             key={key}
-            href={match[2]}
+            href={safeHref}
             className="font-medium underline underline-offset-2 hover:opacity-80 transition-opacity"
           >
             {match[1]}

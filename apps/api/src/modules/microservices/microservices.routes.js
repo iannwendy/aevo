@@ -248,7 +248,6 @@ router.get('/proxy/:service/*', async (req, res) => {
       if (upstream.ok) {
         const data = await upstream.json();
         res.setHeader('X-Gateway-Routed-To', serviceName);
-        res.setHeader('X-Upstream-Url', baseUrl);
         return res.json({
           gateway: 'aevo-api-gateway',
           routedTo: serviceName,

@@ -14,6 +14,11 @@ services:
     environment:
       - ELASTICSEARCH_PROTOCOL=official
 
+  order-service:
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - ELASTICSEARCH_PROTOCOL=official
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
     pull_policy: missing

@@ -12,7 +12,14 @@
  *    skips duplicate client profile/cart fetches when SSR initialUser/initialCart are hydrated,
  *    and preserves 100% of COMP-07/09/15/16/17, DM-12/13, FPS-09 & ANIM-05 invariants.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const eventBusMod = require.cache[require.resolve('../src/utils/eventBus')]?.exports;
+  if (eventBusMod?.closeEventBus) await eventBusMod.closeEventBus();
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -402,7 +409,7 @@ test('ORD-OPT-03: CheckoutClient splits into modular CheckoutSteps + CheckoutOrd
   assert.ok(checkoutSrc.includes('text-success'));
   assert.ok(checkoutSrc.includes('text-danger'));
 
-  // Preserve COMP-15, DM-12, ANIM-05 invariants on CartClient.js + SSR initialCart skip
+  // Preserve COMP-15, DM-12, ANIM-05 invariants on CartClient.js + fresh mount re-sync (no dead localStorage token skip)
   const cartSrc = fs.readFileSync(
     path.join(WEB_DIR, 'components/cart/CartClient.js'),
     'utf8'
@@ -412,4 +419,14 @@ test('ORD-OPT-03: CheckoutClient splits into modular CheckoutSteps + CheckoutOrd
   assert.ok(cartSrc.includes('aevo-skeleton-shimmer'));
   assert.ok(cartSrc.includes('handleImageError'));
   assert.equal(cartSrc.includes(', t]'), false, 'CartClient loadCart effect must not re-fetch on locale t change');
+  assert.equal(
+    cartSrc.includes("localStorage?.getItem('token')"),
+    false,
+    'CartClient must not skip cart re-sync based on non-existent localStorage token (auth is httpOnly cookie)'
+  );
+  assert.equal(
+    checkoutSrc.includes("localStorage?.getItem('token')"),
+    false,
+    'CheckoutClient must not skip profile/cart re-sync based on non-existent localStorage token'
+  );
 });

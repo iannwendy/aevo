@@ -10,6 +10,7 @@ const { generateOrderNumber } = require('../../utils/helpers');
 const { sendOrderConfirmationEmail } = require('../../services/mailer');
 const { publishDomainEvent } = require('../../utils/eventBus');
 const {
+  INSTANCE_ID,
   setSessionState,
   getSessionState,
   invalidateStorefrontCache,
@@ -293,7 +294,7 @@ router.post(
     let autoAccountCredentials = null;
 
     const order = await prisma.$transaction(async (tx) => {
-      // 1. Deduct inventory atomically (aggregated per variantId & executed in parallel)
+      // 1. Deduct inventory atomically in canonical variantId order (prevents PG 40P01 deadlocks)
       const deductByVariant = new Map();
       for (const item of sourceItems) {
         deductByVariant.set(
@@ -302,12 +303,14 @@ router.post(
         );
       }
       const deductResults = await Promise.all(
-        Array.from(deductByVariant.entries()).map(([variantId, qty]) =>
-          tx.productVariant.updateMany({
-            where: { id: variantId, inventory: { gte: qty } },
-            data: { inventory: { decrement: qty } },
-          })
-        )
+        Array.from(deductByVariant.entries())
+          .sort(([a], [b]) => String(a).localeCompare(String(b)))
+          .map(([variantId, qty]) =>
+            tx.productVariant.updateMany({
+              where: { id: variantId, inventory: { gte: qty } },
+              data: { inventory: { decrement: qty } },
+            })
+          )
       );
       if (deductResults.some((result) => result.count === 0)) {
         throw Object.assign(new Error('Insufficient inventory'), { status: 400 });
@@ -572,6 +575,7 @@ router.post(
       totalAmount: order.totalAmount,
       status: order.status,
       productIds: orderItems.map((oi) => oi.productId),
+      esSyncedByInstance: INSTANCE_ID,
     }).catch(() => {});
 
     if (order.userId && (pointsToEarn > 0 || pointsToRedeem > 0)) {
@@ -808,12 +812,14 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
         }
         if (restoreByVariant.size > 0) {
           await Promise.all(
-            Array.from(restoreByVariant.entries()).map(([variantId, qty]) =>
-              tx.productVariant.updateMany({
-                where: { id: variantId },
-                data: { inventory: { increment: qty } },
-              })
-            )
+            Array.from(restoreByVariant.entries())
+              .sort(([a], [b]) => String(a).localeCompare(String(b)))
+              .map(([variantId, qty]) =>
+                tx.productVariant.updateMany({
+                  where: { id: variantId },
+                  data: { inventory: { increment: qty } },
+                })
+              )
           );
         }
 
@@ -904,11 +910,15 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
 
     if (status === 'CANCELLED' && existingOrder.status !== 'CANCELLED') {
       const restoredProductIds = (existingOrder.items || []).map((i) => i.productId);
-      await syncOrderInventorySideEffects(restoredProductIds).catch(() => {
-        invalidateStorefrontCache().catch(() => {});
-      });
+      await Promise.all([
+        syncOrderInventorySideEffects(restoredProductIds).catch(() => {
+          invalidateStorefrontCache().catch(() => {});
+        }),
+        invalidateAnalyticsCache().catch(() => {}),
+      ]);
+    } else {
+      await invalidateAnalyticsCache().catch(() => {});
     }
-    invalidateAnalyticsCache().catch(() => {});
 
     publishDomainEvent(
       status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',
@@ -917,6 +927,9 @@ router.put('/:id/status', authMiddleware, adminOnly, async (req, res) => {
         orderNumber: order.orderNumber,
         status: order.status,
         productIds: (existingOrder.items || []).map((i) => i.productId),
+        ...(status === 'CANCELLED' && existingOrder.status !== 'CANCELLED'
+          ? { esSyncedByInstance: INSTANCE_ID }
+          : {}),
       }
     ).catch(() => {});
 

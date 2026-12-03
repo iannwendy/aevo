@@ -11,9 +11,9 @@ const POS_PATTERN =
 const NEG_PATTERN =
   /(terrible|awful|worst|defective|broken|overheat|noisy|slow|lag|disappointed|bad|poor|thất vọng|tệ|kém|lỗi|hỏng|quá nóng|ồn|giật|chậm|không đáng)/i;
 const NEGATED_NEG_PATTERN =
-  /\b(not|no|never|không|chẳng|chưa)\s+(quá\s+)?(bad|poor|hot|noisy|loud|slow|lag|nóng|ồn|lỗi|giật|chậm|tệ)\b/i;
+  /(?<![\p{L}\p{N}_])(not|no|never|không|chẳng|chưa)\s+(quá\s+)?(bad|poor|hot|noisy|loud|slow|lag|nóng|ồn|lỗi|giật|chậm|tệ)(?![\p{L}\p{N}_])/iu;
 const NEGATED_POS_PATTERN =
-  /\b(not|no|never|không|chẳng|chưa)\s+(rất\s+)?(good|great|worth|fast|smooth|quiet|tốt|ngon|đẹp|mượt|nhanh|mát|êm|hài lòng)\b/i;
+  /(?<![\p{L}\p{N}_])(not|no|never|không|chẳng|chưa)\s+(rất\s+)?(good|great|worth|fast|smooth|quiet|tốt|ngon|đẹp|mượt|nhanh|mát|êm|hài lòng)(?![\p{L}\p{N}_])/iu;
 
 function resolveReviewSentiment(rev) {
   if (rev?.sentiment?.label) return rev.sentiment;

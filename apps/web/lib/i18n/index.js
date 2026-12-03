@@ -78,6 +78,7 @@ export function I18nProvider({
 
   // Sync cookie/localStorage locale and lazily warm Vietnamese dictionary in idle time
   useEffect(() => {
+    let active = true;
     const cookieLocale = readCookieLocale();
     let storedLocale = null;
     try {
@@ -87,64 +88,68 @@ export function I18nProvider({
     }
     const resolved = normalizeLocale(cookieLocale || storedLocale || initialLocale);
 
+    if (resolved !== locale) {
+      setLocaleState(resolved);
+    }
+    writeClientLocale(resolved);
+
     if (resolved === 'vi' && !cachedViDict) {
       loadViDictionary()
         .then((dict) => {
+          if (!active) return;
           setViMessages(dict);
-          setLocaleState('vi');
-          writeClientLocale('vi');
         })
         .catch(() => {});
-    } else {
-      if (resolved !== locale) {
-        setLocaleState(resolved);
-      }
-      writeClientLocale(resolved);
     }
 
     // Background idle prefetch so clicking VIE is instantaneous
     if (!cachedViDict && typeof window !== 'undefined') {
       const idleFn = () => {
         loadViDictionary()
-          .then((dict) => setViMessages(dict))
+          .then((dict) => {
+            if (active) setViMessages(dict);
+          })
           .catch(() => {});
       };
       if (typeof window.requestIdleCallback === 'function') {
         const id = window.requestIdleCallback(idleFn, { timeout: 1500 });
-        return () => window.cancelIdleCallback?.(id);
+        return () => {
+          active = false;
+          window.cancelIdleCallback?.(id);
+        };
       }
       const timer = setTimeout(idleFn, 250);
-      return () => clearTimeout(timer);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
     }
-    return undefined;
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setLocale = useCallback((nextLocale) => {
     const normalized = normalizeLocale(nextLocale);
-    const apply = () => {
-      setLocaleState(normalized);
-      writeClientLocale(normalized);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('aevo:locale-changed', { detail: { locale: normalized } })
-        );
-      }
-    };
+
+    // Synchronously update React state, <html lang>, cookie, and event so rapid toggles
+    // (en -> vi -> en) never race and E2E assertions observe the new locale immediately.
+    setLocaleState(normalized);
+    writeClientLocale(normalized);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('aevo:locale-changed', { detail: { locale: normalized } })
+      );
+    }
 
     if (normalized === 'vi' && !cachedViDict) {
       loadViDictionary()
         .then((dict) => {
           setViMessages(dict);
-          apply();
         })
-        .catch(() => {
-          apply();
-        });
-      return;
+        .catch(() => {});
     }
-
-    apply();
   }, []);
 
   const toggleLocale = useCallback(() => {

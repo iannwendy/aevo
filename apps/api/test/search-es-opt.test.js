@@ -10,7 +10,12 @@
  *    /api/search/suggest, automatic eviction on /api/search/reindex & invalidateStorefrontCache(),
  *    and SEC-25 input length bounds preserved.
  */
+process.env.DISABLE_REDIS = process.env.DISABLE_REDIS || 'true';
 const test = require('node:test');
+test.after(async () => {
+  const redisMod = require.cache[require.resolve('../src/utils/redis')]?.exports;
+  if (redisMod?.closeRedis) await redisMod.closeRedis();
+});
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -285,22 +290,67 @@ test('ES-OPT-02: Official Elasticsearch 8 Query DSL + NDJSON _bulk protocol work
       'Expected official ES 8 sync to send NDJSON _bulk payload'
     );
 
-    // 3. Search sends standard ES 8 Query DSL and maps response into AEVO contract
+    // 3. Search sends standard ES 8 Query DSL (including tags.slug.keyword for hyphenated tags) and maps response
     const searchRes = await esMod.searchProductsWithElasticsearch({
       q: 'MacBook Pro',
       category: 'laptops',
       brand: 'Apple',
+      tag: 'macbook-pro,rtx-5090',
       minPrice: 20000000,
       maxPrice: 60000000,
       inStock: 'true',
       limit: 5,
     });
     assert.ok(receivedCalls.searchDsl?.query?.bool?.must?.[0]?.multi_match, 'Expected ES 8 multi_match Query DSL');
+    const serializedDsl = JSON.stringify(receivedCalls.searchDsl);
+    assert.ok(
+      serializedDsl.includes('"tags.slug.keyword":["macbook-pro","rtx-5090"]'),
+      'Expected ES 8 tag filter to query tags.slug.keyword for hyphenated slugs'
+    );
     assert.equal(searchRes.engine, 'elasticsearch');
     assert.equal(searchRes.totalHits, 1);
     assert.equal(searchRes.maxScore, 12.45);
     assert.equal(searchRes.products[0].id, 'es8_prod_1');
     assert.equal(searchRes.aggregations.brands[0].key, 'Apple');
+
+    // 4. Cold-boot safety: if remote ES 8 becomes healthy before initial bulk sync succeeded,
+    //    search falls back to localIndex (non-zero results) and triggers background bulk resync.
+    assert.ok(
+      overrideYaml.includes('order-service:') && overrideYaml.includes('ELASTICSEARCH_PROTOCOL=official'),
+      'docker-compose.elasticsearch.yml must configure order-service with official protocol'
+    );
+    receivedCalls.bulkNdjson = null;
+    delete require.cache[require.resolve('../src/utils/elasticsearch')];
+    const coldEsMod = require('../src/utils/elasticsearch');
+    // Populate localIndex while simulating failed remote sync (e.g. ES 8 still booting)
+    coldEsMod.localIndex.indexDocument('es8_prod_1', {
+      id: 'es8_prod_1',
+      name: 'MacBook Pro 14 M5',
+      slug: 'macbook-pro-14-m5',
+      brand: 'Apple',
+      category: 'Laptops',
+      categorySlug: 'laptops',
+      minPrice: 42990000,
+      price: 42990000,
+      inStock: true,
+      isActive: true,
+      tags: [{ name: 'macbook-pro', slug: 'macbook-pro' }],
+      variants: [{ name: '16GB/512GB', sku: 'MBP-14', price: 42990000, inventory: 10 }],
+      description: 'Apple M5 Pro Workstation Laptop',
+    });
+    // Now /health sees ES 8 come up (esClusterReachable = true) and search runs immediately
+    await coldEsMod.checkEsClusterHealth();
+    const coldSearch = await coldEsMod.searchProductsWithElasticsearch({ q: 'MacBook', limit: 5 });
+    assert.ok(
+      coldSearch.totalHits >= 1,
+      'Cold-boot search must return localIndex results instead of 0 hits before remote sync finishes'
+    );
+    // Wait briefly for triggered background bulk sync to hit mock ES 8
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      typeof receivedCalls.bulkNdjson === 'string' && receivedCalls.bulkNdjson.includes('es8_prod_1'),
+      'Expected cold-boot health/search path to trigger background NDJSON bulk resync'
+    );
   } finally {
     prisma.product.findMany = origFindMany;
     if (prevEsUrl === undefined) delete process.env.ELASTICSEARCH_URL;

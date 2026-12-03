@@ -8,12 +8,14 @@ Course: Web Programming with Node.js (502070) — Final Project
 To build and launch the complete 8-container AEVO stack (Next.js Storefront &
 Admin UI, Express.js API Gateway, 3 Domain Microservices, Elasticsearch Node,
 PostgreSQL 16, and Redis 7) with automatic Prisma schema sync and 187-product
-hardware catalog seeding, run:
+hardware catalog seeding, run only:
 
-    cp .env.example .env
-    docker compose up -d --build
+    docker compose up -d
 
-(Or shortcut: `npm run docker:up`).
+(No `.env` file is required for local Docker Compose evaluation — safe local
+defaults are pre-configured in `docker-compose.yml`. Optionally copy
+`.env.example` to `.env` to enable live Google/Facebook OAuth, real SMTP
+emails, or Gemini Vision API. Shortcut: `npm run docker:up`.)
 
 Once started, access the application at:
   - Storefront (AEVO Store):       http://localhost:3000
@@ -56,7 +58,7 @@ Full technical documentation and verification commands are located in `Bonus/REA
       - `.github/workflows/ci-cd.yml` (4-stage GitHub Actions pipeline:
         pure JS validation, Prisma & all 4 Docker Compose config checks,
         strict Next.js ESLint gate (0 warnings across 70 files), 14 offline
-        unit test suites (49 tests), PostgreSQL/Redis service containers +
+        unit test suites (50 tests), PostgreSQL/Redis service containers +
         E2E test execution, Docker build verification, and deploy).
 
   [2] Microservices Architecture & Async Redis Messaging (+0.5 pts):
@@ -107,7 +109,7 @@ Full technical documentation and verification commands are located in `Bonus/REA
 
 6. AUTOMATED VERIFICATION & PERFORMANCE HIGHLIGHTS
 --------------------------------------------------------------------------------
-  - Run all 14 offline unit & optimization suites (49 tests, zero DB required):
+  - Run all 14 offline unit & optimization suites (50 tests, zero DB required):
       npm run test:unit:all
   - Run strict Next.js ESLint check (0 errors, 0 warnings across 70 files):
       npm run lint:web
