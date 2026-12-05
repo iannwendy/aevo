@@ -4,7 +4,7 @@ Course: Web Programming with Node.js (502070) — Final Project
 ================================================================================
 
 1. QUICK START (SINGLE-COMMAND DOCKER COMPOSE DEPLOYMENT)
--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
 To build and launch the complete 8-container AEVO stack (Next.js Storefront &
 Admin UI, Express.js API Gateway, 3 Domain Microservices, Elasticsearch Node,
 PostgreSQL 16, and Redis 7) with automatic Prisma schema sync and 187-product
